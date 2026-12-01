@@ -45,11 +45,14 @@ public class CheckOutService {
                 || !java.util.Set.of("CASH", "MOCK_QR", "MOCK_CARD").contains(method == null ? "" : method))
             throw new StayException(400, "INVALID_PAYMENT", "Khoản thu, phương thức hoặc khóa thanh toán không hợp lệ.");
         // Repository validates an existing obligation before inserting, including cross-UC keys.
+        var before = billing.calculate(r);
         boolean created = repo.recordPayment(id, amount, method, key, actor.id(), clock.instant());
         var bill = billing.calculate(r);
         if (created && bill.remainingAmount().signum() < 0)
             throw StayException.conflict("OVERPAYMENT", "Khoản thu vượt số dư cần thanh toán.");
-        if (created) repo.audit(actor.id(), id, "CHECKOUT_PAYMENT", "{}");
+        if (created) repo.audit(actor.id(),id,"CHECKOUT_PAYMENT",
+                "{\"remainingAmount\":"+before.remainingAmount().toPlainString()+"}",
+                "{\"amount\":"+amount.toPlainString()+",\"method\":\""+method+"\",\"remainingAmount\":"+bill.remainingAmount().toPlainString()+"}");
         return bill;
     }
     @Transactional

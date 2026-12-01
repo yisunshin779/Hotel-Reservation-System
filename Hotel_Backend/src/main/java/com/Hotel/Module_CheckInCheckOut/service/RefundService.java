@@ -59,7 +59,8 @@ public class RefundService {
         if(!p.method().equals(method)) throw StayException.conflict("REFUND_METHOD_MISMATCH","Phương thức hoàn phải khớp khoản thu gốc.");
         capacity(r,p,amount,null);
         var f=repo.createRefund(id,paymentId,amount,key,reason.strip(),!method.equals("CASH"),actor.id(),clock.instant());
-        repo.audit(actor.id(),id,"CHECKOUT_REFUND_REQUEST","{\"refundId\":"+f.id()+"}");
+        repo.audit(actor.id(),id,"CHECKOUT_REFUND_REQUEST","{\"refundId\":"+f.id()+",\"paymentId\":"+f.paymentId()
+                +",\"amount\":"+f.amount().toPlainString()+",\"method\":\""+f.method()+"\",\"status\":\""+f.status()+"\"}");
         return f;
     }
     @Transactional
@@ -72,7 +73,9 @@ public class RefundService {
         if(!cashReturned || !"PENDING".equals(f.status())) throw StayException.conflict("CASH_REFUND_NOT_CONFIRMED","Cần xác nhận đã trả tiền mặt cho khách và khoản hoàn còn chờ xử lý.");
         capacity(r,repo.payment(f.paymentId()),f.amount(),f.id());
         repo.completeRefund(f.id(),actor.id(),clock.instant());
-        repo.audit(actor.id(),id,"CHECKOUT_CASH_REFUND","{\"refundId\":"+f.id()+"}");
-        return repo.refund(id,refundId);
+        var completed=repo.refund(id,refundId);
+        repo.audit(actor.id(),id,"CHECKOUT_CASH_REFUND","{\"refundId\":"+completed.id()+",\"paymentId\":"+completed.paymentId()
+                +",\"amount\":"+completed.amount().toPlainString()+",\"method\":\""+completed.method()+"\",\"status\":\""+completed.status()+"\"}");
+        return completed;
     }
 }

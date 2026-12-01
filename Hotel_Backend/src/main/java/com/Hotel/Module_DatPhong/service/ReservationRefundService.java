@@ -88,11 +88,14 @@ public class ReservationRefundService {
                 || (reservation.status()==ReservationStatus.NO_SHOW && noShow.isPresent() && stays.allocatedRefunds(id,null,null).compareTo(noShow.get().refundTotal())>0))
             throw StayException.conflict("REFUND_CAPACITY_CONFLICT","Khoản hoàn không khớp tiền thực thu hoặc kết quả hủy; cần đối soát.");
         stays.completeRefund(refundId,actor.id(),clock.instant());
-        stays.audit(actor.id(),id,cancellation.isPresent()?"CANCELLATION_CASH_REFUND":noShowRefund?"NO_SHOW_CASH_REFUND":"CHANGE_CASH_REFUND","{\"refundId\":"+refundId+"}");
+        var completed=stays.refund(id,refundId);
+        stays.audit(actor.id(),id,cancellation.isPresent()?"CANCELLATION_CASH_REFUND":noShowRefund?"NO_SHOW_CASH_REFUND":"CHANGE_CASH_REFUND",
+                "{\"refundId\":"+completed.id()+",\"paymentId\":"+completed.paymentId()+",\"amount\":"+completed.amount()
+                    +",\"method\":\""+completed.method()+"\",\"status\":\""+completed.status()+"\"}");
         cancellations.notice(id,"CASH_REFUND:"+refundId,"Đã hoàn tiền mặt cho đơn "+reservation.code(),
                 "Lễ tân đã xác nhận trả tiền mặt cho đơn "+reservation.code()+".\nKhoản hoàn #"+refundId+": "+refund.amount()
                         +(cancellation.isPresent()?"\nTiền giữ lại theo kết quả hủy: "+cancellation.get().retained():noShowRefund?
                                 "\nHoàn chênh lệch no-show; tiền giữ lại: "+noShow.orElseThrow().retained():"\nHoàn chênh lệch do thay đổi đặt phòng."));
-        return stays.refund(id,refundId);
+        return completed;
     }
 }

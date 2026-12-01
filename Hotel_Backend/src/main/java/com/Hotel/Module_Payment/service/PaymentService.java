@@ -70,6 +70,11 @@ public class PaymentService {
         return new PaymentSummary(r.id(),r.code(),r.status(),r.holdExpiresAt(),now,expired(r,now),r.total(),
             PaymentPlan.DEPOSIT.amount(r.total()),paid,r.total().subtract(paid).add(repo.allocatedRefunds(r.id())),view,repo.notification(r.id()));
     }
+    private static String auditPayment(PaymentIntent intent) {
+        return "{\"paymentId\":"+intent.paymentId()+",\"amount\":"+intent.amount().toPlainString()
+            +",\"method\":\""+intent.method()+"\",\"plan\":\""+intent.plan().name()
+            +"\",\"intentState\":\""+intent.state()+"\",\"paymentStatus\":\""+intent.paymentStatus()+"\"}";
+    }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public PaymentSummary options(long id,Identity actor) {
         var r=repo.reservation(id,false);
@@ -97,8 +102,9 @@ public class PaymentService {
         if("PENDING_PAYMENT".equals(r.status()) && repo.paid(id).signum()>0) throw PaymentException.conflict("PAYMENT_STATE_CONFLICT","A payment is already recorded for this reservation");
         var intent=repo.create(id,request.method(),request.plan(),amount);
         if(request.method()==PaymentMethod.CASH) { if("PENDING_PAYMENT".equals(r.status()))repo.confirm(id,true); repo.complete(intent); }
-        ledger.audit(actor.id(),id,"PAYMENT_METHOD_SELECTED","{}");
-        return summary(repo.reservation(id,false),repo.intent(id,intent.id()));
+        var current=repo.intent(id,intent.id());
+        ledger.audit(actor.id(),id,"PAYMENT_METHOD_SELECTED",auditPayment(current));
+        return summary(repo.reservation(id,false),current);
     }
     @Transactional
     public PaymentSummary confirmQr(long id,UUID intentId,Identity actor) {
@@ -115,8 +121,9 @@ public class PaymentService {
             throw PaymentException.conflict("PRICE_CHANGED","Select the payment method again to review the updated amount");
         ledger.recordPayment(id,intent.amount(),intent.method(),intent.obligationKey(),actor.id(),repo.now());
         repo.complete(intent); repo.confirm(id,false);
-        ledger.audit(actor.id(),id,"MOCK_QR_CONFIRMED","{}");
-        return summary(repo.reservation(id,false),repo.intent(id,intentId));
+        var current=repo.intent(id,intentId);
+        ledger.audit(actor.id(),id,"MOCK_QR_CONFIRMED",auditPayment(current));
+        return summary(repo.reservation(id,false),current);
     }
     @Transactional
     public PaymentSummary cancelQr(long id,UUID intentId,Identity actor) {
@@ -126,7 +133,7 @@ public class PaymentService {
         if(!"MOCK_QR".equals(intent.method()) || "PAID".equals(intent.paymentStatus()))
             throw PaymentException.conflict("PAYMENT_STATE_CONFLICT","Only an unpaid QR selection can be cancelled");
         if("ACTIVE".equals(intent.state())) {
-            repo.cancel(intent); ledger.audit(actor.id(),id,"MOCK_QR_CANCELLED","{}");
+            repo.cancel(intent); ledger.audit(actor.id(),id,"MOCK_QR_CANCELLED",auditPayment(repo.intent(id,intentId)));
         }
         return summary(r,repo.intent(id,intentId));
     }
@@ -147,7 +154,7 @@ public class PaymentService {
             if(intent.amount().compareTo(balance)>0) throw PaymentException.conflict("OVERPAYMENT","Cash exceeds the remaining balance");
             ledger.recordPayment(id,intent.amount(),intent.method(),intent.obligationKey(),actor.id(),repo.now());
         }
-        ledger.audit(actor.id(),id,"CASH_COLLECTED","{}");
+        ledger.audit(actor.id(),id,"CASH_COLLECTED",auditPayment(repo.intent(id,intentId)));
         return summary(r,repo.intent(id,intentId));
     }
     public record CollectedPayment(long reservationId,String code,String reservationStatus,long paymentId,BigDecimal amount,String method,String businessKey,
