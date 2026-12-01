@@ -54,6 +54,12 @@ public class CheckInService {
     public List<Room> available(long id, Receptionist actor) {
         return available(id,actor,null,null);
     }
+    /** Read-only capability check: a normal eligibility rejection must not mark the caller's transaction rollback-only. */
+    @Transactional(readOnly = true)
+    public boolean canStart(long id,Receptionist actor){
+        try{return !available(id,actor,null,null).isEmpty();}
+        catch(StayException ineligible){return false;}
+    }
     @Transactional(readOnly = true)
     public List<Room> available(long id, Receptionist actor, Integer floor, String viewDirection) {
         var r = eligible(id, actor, false);
@@ -64,7 +70,7 @@ public class CheckInService {
     }
     private Reservation eligible(long id, Receptionist actor, boolean lock) {
         var r = repo.reservation(id, lock); actor.authorize(r.branchId());
-        validator.validate(r, repo.paid(id).subtract(repo.refunded(id)), clock);
+        validator.validate(r, repo.paid(id).subtract(repo.allocatedRefunds(id,null,null)), clock);
         return r;
     }
     @Transactional

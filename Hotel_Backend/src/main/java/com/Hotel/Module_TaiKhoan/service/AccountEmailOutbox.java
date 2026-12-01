@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class AccountEmailOutbox {
-    public enum Purpose { VERIFY_EMAIL, RESET_PASSWORD, PASSWORD_CHANGED }
+    public enum Purpose { VERIFY_EMAIL, RESET_PASSWORD, PASSWORD_CHANGED, EMAIL_CHANGE }
 
     private final JdbcTemplate jdbc;
 

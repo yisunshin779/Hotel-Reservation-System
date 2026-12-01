@@ -26,14 +26,16 @@ import jakarta.validation.Valid;
 public class AuthController {
 
     private final AuthService authService;
+    private final com.Hotel.Module_TaiKhoan.service.AuditedLoginService logins;
 
     /** OC-03.01: identical for existing, unknown and ineligible e-mails. */
     public static final String FORGOT_PASSWORD_MESSAGE =
         "Nếu email thuộc một tài khoản đang hoạt động, hướng dẫn đặt lại mật khẩu sẽ được gửi tới email này.";
 
     // Constructor Injection
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, com.Hotel.Module_TaiKhoan.service.AuditedLoginService logins) {
         this.authService = authService;
+        this.logins=logins;
     }
 
     @PostMapping("/register")
@@ -51,10 +53,11 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> loginUser(@Valid @RequestBody LoginRequestDTO request) {
+    public ResponseEntity<?> loginUser(@Valid @RequestBody LoginRequestDTO request, jakarta.servlet.http.HttpServletRequest http) {
+        http.setAttribute(com.Hotel.Module_NhatKy.security.SecurityAuditFilter.LOGIN_HANDLED,true);
     
     // Gọi Service xử lý logic và nhận hộp DTO chứa Token
-        AuthResponseDTO response = authService.login(request);
+        AuthResponseDTO response = logins.local(request,http.getRemoteAddr());
     
     // Trả Token về cho React
         return ResponseEntity.ok(Map.of(
@@ -77,6 +80,19 @@ public class AuthController {
         ));
     }
 
+    @GetMapping("/verify-email-change")
+    public ResponseEntity<?> verifyEmailChange(@RequestParam String token) {
+        authService.verifyEmailChange(token);
+        return ResponseEntity.ok(Map.of("status","success","message","Email đã được cập nhật. Vui lòng đăng nhập lại."));
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<?> resendVerification(@Valid @RequestBody ForgotPasswordRequestDTO request) {
+        authService.resendVerification(request.getEmail());
+        return ResponseEntity.ok(Map.of("status", "success", "message",
+                "Nếu tài khoản đang chờ xác thực, liên kết xác thực mới sẽ được gửi tới email này."));
+    }
+
     @PostMapping("/forgot-password")
     public ResponseEntity<?> forgotPassword(@Valid @RequestBody ForgotPasswordRequestDTO request) {
         authService.forgotPassword(request.getEmail());
@@ -96,8 +112,9 @@ public class AuthController {
     }
 
     @PostMapping("/google")
-    public ResponseEntity<?> loginWithGoogle(@Valid @RequestBody GoogleLoginRequestDTO request) {
-        AuthResponseDTO response = authService.loginWithGoogle(request.getIdToken());
+    public ResponseEntity<?> loginWithGoogle(@Valid @RequestBody GoogleLoginRequestDTO request, jakarta.servlet.http.HttpServletRequest http) {
+        http.setAttribute(com.Hotel.Module_NhatKy.security.SecurityAuditFilter.LOGIN_HANDLED,true);
+        AuthResponseDTO response = logins.google(request.getIdToken(),http.getRemoteAddr());
         return ResponseEntity.ok(Map.of(
             "status", "success",
             "message", "Đăng nhập bằng Google thành công!",

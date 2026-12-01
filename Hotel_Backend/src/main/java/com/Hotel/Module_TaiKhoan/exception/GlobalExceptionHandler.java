@@ -10,8 +10,40 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(basePackages = {"com.Hotel.Module_TaiKhoan", "com.Hotel.Module_DatPhong"})
+@RestControllerAdvice(basePackages = {"com.Hotel.Module_TaiKhoan", "com.Hotel.Module_DatPhong", "com.Hotel.Module_ChiNhanh", "com.Hotel.Module_DichVu", "com.Hotel.Module_NhatKy", "com.Hotel.Module_KhuyenMai", "com.Hotel.Module_GiaPhong", "com.Hotel.Module_BaoTri", "com.Hotel.Module_HoTro", "com.Hotel.Module_Phong"})
 public class GlobalExceptionHandler {
+    @ExceptionHandler(com.Hotel.Module_TaiKhoan.entity.StaffAccountException.class)
+    public ResponseEntity<?> staffAccount(com.Hotel.Module_TaiKhoan.entity.StaffAccountException ex){
+        return ResponseEntity.badRequest().body(Map.of("code","INVALID_STAFF_ACCOUNT","message",ex.getMessage(),"errors",Map.of(ex.field(),ex.getMessage())));
+    }
+    @ExceptionHandler(com.Hotel.Module_HoTro.entity.SupportRequest.SupportException.class)
+    public ResponseEntity<?> support(com.Hotel.Module_HoTro.entity.SupportRequest.SupportException ex){var body=new java.util.LinkedHashMap<String,Object>();body.put("code",ex.code());body.put("message",ex.getMessage());body.put("errors",ex.errors());if(ex.existingRequestId()!=null)body.put("existingRequestId",ex.existingRequestId());return ResponseEntity.status(ex.status()).body(body);}
+    @ExceptionHandler(com.Hotel.Module_BaoTri.entity.MaintenanceException.class)
+    public ResponseEntity<?> maintenance(com.Hotel.Module_BaoTri.entity.MaintenanceException ex){var body=new java.util.LinkedHashMap<String,Object>();body.put("status","error");body.put("code",ex.code());body.put("message",ex.getMessage());body.putAll(ex.details());return ResponseEntity.status(ex.status()).body(body);}
+    @ExceptionHandler(com.Hotel.Module_GiaPhong.entity.PriceManagementException.class)
+    public ResponseEntity<?> priceManagement(com.Hotel.Module_GiaPhong.entity.PriceManagementException ex){return ResponseEntity.status(ex.status()).body(Map.of("status","error","code",ex.code(),"message",ex.getMessage(),"errors",ex.errors(),"conflicts",ex.conflicts()));}
+    @ExceptionHandler(com.Hotel.Module_KhuyenMai.entity.PromotionManagementException.class)
+    public ResponseEntity<?> promotionManagement(com.Hotel.Module_KhuyenMai.entity.PromotionManagementException ex){return ResponseEntity.status(ex.status()).body(Map.of("status","error","code",ex.code(),"message",ex.getMessage(),"errors",ex.errors()));}
+    @ExceptionHandler(com.Hotel.Module_NhatKy.entity.AuditReadException.class)
+    public ResponseEntity<?> auditRead(com.Hotel.Module_NhatKy.entity.AuditReadException ex){return ResponseEntity.status(ex.status()).body(Map.of("status","error","message",ex.getMessage()));}
+    @ExceptionHandler(com.Hotel.Module_DichVu.entity.CatalogueValidationException.class)
+    public ResponseEntity<?> catalogueValidation(com.Hotel.Module_DichVu.entity.CatalogueValidationException ex){return ResponseEntity.status(ex.status()).body(Map.of("status","error","message",ex.getMessage(),"errors",ex.errors()));}
+    @ExceptionHandler(com.Hotel.Module_ChiNhanh.entity.BranchValidationException.class)
+    public ResponseEntity<?> branchValidation(com.Hotel.Module_ChiNhanh.entity.BranchValidationException ex){return ResponseEntity.status(ex.status()).body(Map.of("status","error","message",ex.getMessage(),"errors",ex.errors()));}
+    @ExceptionHandler(com.Hotel.Module_DatPhong.entity.BookingValidationException.class)
+    public ResponseEntity<?> bookingValidation(com.Hotel.Module_DatPhong.entity.BookingValidationException ex){
+        return ResponseEntity.badRequest().body(Map.of("status","error","message",ex.getMessage(),"errors",ex.errors()));
+    }
+    @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+        org.springframework.web.bind.MissingServletRequestParameterException.class,org.springframework.web.bind.MissingRequestHeaderException.class,
+        org.springframework.http.converter.HttpMessageNotReadableException.class,org.springframework.validation.BindException.class})
+    public ResponseEntity<?> invalidQuery(Exception ex){
+        return ResponseEntity.badRequest().body(Map.of("status","error","message","Tham số tra cứu không hợp lệ."));
+    }
+    @ExceptionHandler(com.Hotel.Module_DatPhong.entity.BookingReadException.class)
+    public ResponseEntity<?> bookingRead(com.Hotel.Module_DatPhong.entity.BookingReadException ex){
+        return ResponseEntity.status(ex.status()).body(Map.of("status","error","code",ex.code(),"message",ex.getMessage()));
+    }
 
     /**
      * 1. Bắt lỗi từ @Valid (MethodArgumentNotValidException)

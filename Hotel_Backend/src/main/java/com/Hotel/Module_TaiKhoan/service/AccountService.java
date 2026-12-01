@@ -28,7 +28,7 @@ public class AccountService {
     /** 403 code: the caller lost Admin rights, was locked, or its session was revoked before the write. */
     public static final String ADMIN_ACCESS_REVOKED = "ADMIN_ACCESS_REVOKED";
     /** Serializes every change that can remove an active Admin (pg_advisory_xact_lock key). */
-    private static final long ADMIN_CHANGE_LOCK = 7_201_000_001L;
+    private static final long ADMIN_CHANGE_LOCK = com.Hotel.Module_TaiKhoan.repository.StaffAccountRepository.ADMIN_CHANGE_LOCK;
 
     private final AccountRepository accountRepository;
     private final JdbcTemplate jdbc;
@@ -66,6 +66,8 @@ public class AccountService {
         String phone = (request.getSoDienThoai() == null || request.getSoDienThoai().isBlank())
                 ? null : request.getSoDienThoai().trim();
         account.setSoDienThoai(phone);
+        if (request.getDiaChi()!=null) account.setDiaChi(request.getDiaChi().trim());
+        if (request.getQuocTich()!=null) account.setQuocTich(request.getQuocTich().trim());
 
         String cccd = (request.getCccd() == null || request.getCccd().isBlank())
                 ? null : request.getCccd().trim();
@@ -80,9 +82,9 @@ public class AccountService {
         if (linkedUser != null) {
             jdbc.update("UPDATE hotel.users SET full_name = ?, phone = ? WHERE id = ?", name, phone, linkedUser);
             jdbc.update("""
-                    UPDATE hotel.customers SET full_name = ?, phone = ?
+                    UPDATE hotel.customers SET full_name = ?, phone = ?, address = ?, nationality = ?
                     WHERE user_id = ? AND deleted_at IS NULL
-                    """, name, phone, linkedUser);
+                    """, name, phone, account.getDiaChi(), account.getQuocTich(), linkedUser);
         }
         return AccountProfileResponseDTO.fromEntity(saved);
     }
@@ -174,9 +176,10 @@ public class AccountService {
     /**
      * While an account is BI_KHOA, the worker ends its verification e-mail FAILED/ACCOUNT_LOCKED instead of
      * sending it. On unlock to CHO_XAC_THUC, the newest VERIFY_EMAIL token is reused when it is still valid
-     * (same deadline rule as the verification API): if none of its outbox rows is PENDING or SENT, a new row is
-     * queued. Earlier rows are never revived, so their attempt numbers cannot become a valid claim again.
-     * An expired token queues nothing; issuing a new one is OC-01.03 (backlog).
+     * (same deadline rule as the verification API). Pending claims are fenced as FAILED/ACCOUNT_LOCKED;
+     * if the token has no SENT row, a fresh delivery is queued. This also covers a final claim whose lease
+     * expires during unlock. Earlier rows are never revived and attempt numbers never decrease.
+     * An expired token queues nothing; OC-01.03 can issue a new verification link.
      *
      * <p>Lock order: account (already locked FOR UPDATE by the caller), then the token, then its outbox rows.
      * The worker share-locks the account before storing ACCOUNT_LOCKED, so whichever commits first is seen
@@ -197,7 +200,15 @@ public class AccountService {
         List<String> rows = jdbc.queryForList("""
                 SELECT status FROM hotel.account_email_outbox WHERE token_id = ? FOR UPDATE
                 """, String.class, token.getKey());
-        if (!rows.contains("PENDING") && !rows.contains("SENT")) {
+        // Fence pending claims before unlocking. A final claim may expire immediately after this
+        // transaction; keeping it PENDING would make the next worker exhaust it without delivery.
+        // Preserve attempt numbers and create a fresh row instead of reviving an old claim.
+        jdbc.update("""
+                UPDATE hotel.account_email_outbox SET status = 'FAILED', locked_until = NULL,
+                    last_error = 'ACCOUNT_LOCKED'
+                WHERE token_id = ? AND purpose = 'VERIFY_EMAIL' AND status = 'PENDING'
+                """, token.getKey());
+        if (!rows.contains("SENT")) {
             outbox.enqueue(account, AccountEmailOutbox.Purpose.VERIFY_EMAIL, token.getKey());
         }
     }
@@ -254,9 +265,9 @@ public class AccountService {
 
     private void audit(UUID actor, UUID target, String action, String field, String before, String after) {
         jdbc.update("""
-                INSERT INTO hotel.account_audit_logs(actor_account_id, target_account_id, action, before_data, after_data)
-                VALUES (?, ?, ?, jsonb_build_object(?::text, ?::text), jsonb_build_object(?::text, ?::text))
-                """, actor, target, action, field, before, field, after);
+                INSERT INTO hotel.account_audit_logs(actor_account_id, target_account_id, action, before_data, after_data,ip)
+                VALUES (?, ?, ?, jsonb_build_object(?::text, ?::text), jsonb_build_object(?::text, ?::text),?::inet)
+                """, actor, target, action, field, before, field, after,com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
     }
 
     private Long linkedUser(UUID account) {

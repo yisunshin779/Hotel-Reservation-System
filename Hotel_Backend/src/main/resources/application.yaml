@@ -53,8 +53,17 @@ hotel:
     mode: ${HOTEL_SCHEMA_MODE:operational}
   booking:
     canonical-enabled: ${HOTEL_CANONICAL_BOOKING_ENABLED:false}
+    # UC20 is still being verified; explicitly opt in after reviewing the pending policy decisions.
+    no-show-enabled: ${HOTEL_NO_SHOW_ENABLED:false}
+    no-show-scan-ms: ${HOTEL_NO_SHOW_SCAN_MS:60000}
     # Longest stay accepted by canonical search and hold. 90 is a technical default (no business limit is specified).
     max-nights: ${HOTEL_BOOKING_MAX_NIGHTS:90}
+  maintenance:
+    lifecycle-enabled: ${HOTEL_MAINTENANCE_LIFECYCLE_ENABLED:true}
+    scan-ms: ${HOTEL_MAINTENANCE_SCAN_MS:60000}
+  pricing:
+    expiry-enabled: ${HOTEL_PRICING_EXPIRY_ENABLED:true}
+    expiry-scan-ms: ${HOTEL_PRICING_EXPIRY_SCAN_MS:60000}
   payment:
     # Simulated MOCK_QR/MOCK_CARD writes. The production profile overrides the default to false.
     mock-methods-enabled: ${HOTEL_PAYMENT_MOCK_ENABLED:true}

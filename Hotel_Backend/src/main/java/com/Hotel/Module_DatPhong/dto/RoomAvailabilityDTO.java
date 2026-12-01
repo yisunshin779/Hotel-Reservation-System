@@ -23,7 +23,16 @@ public record RoomAvailabilityDTO(
         int soLuongPhong,
         int soDem,
         BigDecimal tongGiaKyO,
-        List<NightPrice> giaTheoDem) {
+        List<NightPrice> giaTheoDem,
+        long chiNhanhId,
+        String tenChiNhanh) {
+
+    public static RoomAvailabilityDTO from(com.Hotel.Module_DatPhong.entity.RoomOffer offer) {
+        return new RoomAvailabilityDTO("hotel:"+offer.roomTypeId(),offer.name(),offer.available(),offer.basePrice(),
+                offer.capacity(),offer.quantity(),offer.nights(),offer.total(),
+                offer.prices().stream().map(price -> new NightPrice(price.date(),price.price())).toList(),
+                offer.branchId(),offer.branchName());
+    }
 
     public record NightPrice(LocalDate ngay, BigDecimal gia) {}
 }

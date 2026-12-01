@@ -71,7 +71,7 @@ public class PaymentRepository {
     }
     public void cancel(PaymentIntent intent) {
         jdbc.update("UPDATE hotel.payment_intents SET state='CANCELLED' WHERE id=?",intent.id());
-        jdbc.update("UPDATE hotel.payments SET status='FAILED' WHERE id=? AND status='PENDING'",intent.paymentId());
+        jdbc.update("UPDATE hotel.payments SET status='FAILED' WHERE id=? AND status IN ('PENDING','UNPAID')",intent.paymentId());
     }
     public void cancelHold(long id) {
         jdbc.query("SELECT hotel.cancel_reservation(?, 'CUSTOMER_CANCELLED')", rs -> {}, id);
@@ -85,7 +85,30 @@ public class PaymentRepository {
     }
     public BigDecimal paid(long id) { return jdbc.queryForObject("SELECT coalesce(sum(amount),0) FROM hotel.payments WHERE reservation_id=? AND status='PAID'",BigDecimal.class,id); }
     public BigDecimal refunded(long id) { return jdbc.queryForObject("SELECT coalesce(sum(amount),0) FROM hotel.refunds WHERE reservation_id=? AND status='DONE'",BigDecimal.class,id); }
+    public BigDecimal allocatedRefunds(long id) { return jdbc.queryForObject("SELECT coalesce(sum(amount),0) FROM hotel.refunds WHERE reservation_id=? AND status IN ('PENDING','DONE')",BigDecimal.class,id); }
     public String notification(long id) {
         return jdbc.queryForList("SELECT status FROM hotel.booking_confirmation_requests WHERE reservation_id=?",String.class,id).stream().findFirst().orElse("NONE");
+    }
+    public PaymentReservation staffReservation(String code,Long branch){
+        var values=new ArrayList<Object>();values.add(code);String scope="";
+        if(branch!=null){scope=" AND r.branch_id=?";values.add(branch);}
+        return jdbc.query("""
+            SELECT r.*,c.user_id FROM hotel.reservations r JOIN hotel.customers c ON c.id=r.customer_id
+            JOIN hotel.branches b ON b.id=r.branch_id AND b.active AND b.deleted_at IS NULL
+            WHERE r.code=?
+            """+scope+" FOR UPDATE OF r",(rs,row)->new PaymentReservation(rs.getLong("id"),rs.getString("code"),rs.getLong("branch_id"),
+                rs.getObject("user_id",Long.class),rs.getString("status"),instant(rs,"hold_expires_at"),rs.getBigDecimal("quoted_total")),values.toArray())
+            .stream().findFirst().orElseThrow(()->new PaymentException(404,"RESERVATION_NOT_FOUND","Reservation not found in the permitted branch scope."));
+    }
+    public record Obligation(long id,long reservationId,BigDecimal amount,String method,String status,String key,Instant paidAt){}
+    public Optional<Obligation> obligation(String key){return jdbc.query("SELECT * FROM hotel.payments WHERE obligation_key=?",
+        (rs,row)->new Obligation(rs.getLong("id"),rs.getLong("reservation_id"),rs.getBigDecimal("amount"),rs.getString("method"),rs.getString("status"),
+            rs.getString("obligation_key"),instant(rs,"paid_at")),key).stream().findFirst();}
+    public void auditCollection(long reservation,String beforeState,String afterState,Obligation before,Obligation after,long actor,String ip){
+        jdbc.update("""
+            INSERT INTO hotel.audit_logs(actor_id,action,entity_name,entity_id,before_data,after_data,ip)
+            VALUES(?,'COUNTER_PAYMENT_COLLECTED','reservations',?,jsonb_build_object('reservationStatus',?::text,'paymentStatus',?::text),
+              jsonb_build_object('reservationStatus',?::text,'paymentId',?::bigint,'amount',?::numeric,'method',?::text,'businessKey',?::text,'paymentStatus','PAID'),?::inet)
+            """,actor,reservation,beforeState,before==null?null:before.status(),afterState,after.id(),after.amount(),after.method(),after.key(),ip);
     }
 }

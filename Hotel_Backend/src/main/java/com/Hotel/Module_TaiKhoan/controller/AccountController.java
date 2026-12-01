@@ -38,6 +38,24 @@ public class AccountController {
         return ResponseEntity.noContent().build();
     }
 
+    private com.Hotel.Module_TaiKhoan.security.JwtTokenProvider.Session session(Authentication authentication) {
+        return authentication.getDetails() instanceof com.Hotel.Module_TaiKhoan.security.JwtTokenProvider.Session session
+                ? session : null;
+    }
+
+    @PostMapping("/me/password")
+    public ResponseEntity<?> changePassword(Authentication authentication,
+            @Valid @RequestBody com.Hotel.Module_TaiKhoan.dto.ChangePasswordRequestDTO request) {
+        return ResponseEntity.ok(Map.of("status","success","data",authService.changePassword(session(authentication),request)));
+    }
+
+    @PostMapping("/me/email")
+    public ResponseEntity<?> changeEmail(Authentication authentication,
+            @Valid @RequestBody com.Hotel.Module_TaiKhoan.dto.ChangeEmailRequestDTO request) {
+        authService.requestEmailChange(session(authentication),request);
+        return ResponseEntity.accepted().body(Map.of("status","success","message","Vui lòng xác minh email mới."));
+    }
+
     @GetMapping("/me")
     public ResponseEntity<?> getMyProfile(Authentication authentication) {
         String email = authentication.getName();

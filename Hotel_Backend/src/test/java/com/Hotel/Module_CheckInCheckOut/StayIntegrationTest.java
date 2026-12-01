@@ -638,12 +638,12 @@ class StayIntegrationTest {
         long id=booking(1); checkIn(id,List.of(1L),"AB123456",actor);
         paid(id,"200","CASH",key); checkout.confirm(id,actor);
     }
-    private String cleaningConflict(int version, HousekeepingService.CleaningStatus expected, HousekeepingService.CleaningStatus target) {
+    private String cleaningConflict(int version, com.Hotel.Module_CheckInCheckOut.entity.RoomCleaningStatus expected, com.Hotel.Module_CheckInCheckOut.entity.RoomCleaningStatus target) {
         return assertThrows(StayException.class,()->housekeeping.update(1,expected,version,target,"cleaner@example.test")).code();
     }
     @Test void cleaningRequestsAreBoundToTheRoomVersionAcrossTwoStaysAndConcurrentRetries() throws Exception {
-        var DIRTY=HousekeepingService.CleaningStatus.DIRTY; var CLEANING=HousekeepingService.CleaningStatus.CLEANING;
-        var READY=HousekeepingService.CleaningStatus.READY;
+        var DIRTY=com.Hotel.Module_CheckInCheckOut.entity.RoomCleaningStatus.DIRTY; var CLEANING=com.Hotel.Module_CheckInCheckOut.entity.RoomCleaningStatus.CLEANING;
+        var READY=com.Hotel.Module_CheckInCheckOut.entity.RoomCleaningStatus.READY;
         long role=jdbc.queryForObject("INSERT INTO hotel.roles(code,name) VALUES('HOUSEKEEPING','Buồng phòng') RETURNING id",Long.class);
         jdbc.update("INSERT INTO hotel.users(email,full_name,password_hash,role_id,branch_id) VALUES('cleaner@example.test','Cleaner',?,?,1)",STAFF_HASH,role);
         String cleaner="cleaner@example.test";

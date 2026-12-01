@@ -52,6 +52,14 @@ public class EmailService {
                 + "Nếu bạn không thực hiện thao tác này, hãy liên hệ bộ phận hỗ trợ ngay.");
     }
 
+    public void sendEmailChangeEmail(String toEmail,String token) {
+        String url=UriComponentsBuilder.fromHttpUrl(publicBaseUrl)
+                .pathSegment("api","v1","auth","verify-email-change").queryParam("token",token)
+                .build().encode().toUriString();
+        send(toEmail,"Xác minh email mới - Hệ thống Khách sạn",
+                "Vui lòng xác minh email mới bằng liên kết sau. Email đăng nhập chỉ đổi sau khi xác minh thành công:\n\n"+url);
+    }
+
     public void send(String toEmail, String subject, String text) {
         SimpleMailMessage email = new SimpleMailMessage();
         if (fromEmail != null && !fromEmail.isBlank()) {

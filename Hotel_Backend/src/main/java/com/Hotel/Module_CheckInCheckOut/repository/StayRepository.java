@@ -49,7 +49,7 @@ public interface StayRepository {
     Refund refund(long reservationId, long refundId);
     Payment payment(long paymentId);
     BigDecimal allocatedRefunds(long reservationId, Long paymentId, Long excludingId);
-    Refund createRefund(long reservationId, long paymentId, BigDecimal amount, String key, String reason, boolean done, long actorId, Instant now);
+    Refund createRefund(long reservationId, long paymentId, BigDecimal amount, String key, String reason, boolean done, Long actorId, Instant now);
     void completeRefund(long refundId, long actorId, Instant now);
     void requestInvoiceDelivery(long invoiceId);
     void assign(long detailId, Room room, Instant now);

@@ -106,7 +106,8 @@ public class NotificationDispatcher {
         this.sources = List.of(
                 new Source("account_email_outbox", "id", "created_at", this::renderAccount),
                 new Source("booking_confirmation_requests", "reservation_id", "created_at", this::renderBooking),
-                new Source("invoice_delivery_requests", "invoice_id", "requested_at", this::renderInvoice));
+                new Source("invoice_delivery_requests", "invoice_id", "requested_at", this::renderInvoice),
+                new Source("reservation_notice_requests", "id", "created_at", this::renderReservationNotice));
     }
 
     /** Processes up to batch-size due rows of every available outbox. Returns the number of rows updated. */
@@ -259,7 +260,7 @@ public class NotificationDispatcher {
 
     private Outcome renderAccount(Object id) {
         Map<String, Object> row = jdbc.queryForMap("""
-                SELECT o.purpose, o.account_id, a.email, a.trang_thai, t.token, t.ngay_het_han, t.loai_token
+                SELECT o.purpose, o.account_id, a.email, a.trang_thai, t.token, t.ngay_het_han, t.loai_token, t.pending_email
                 FROM hotel.account_email_outbox o
                 JOIN hotel.account a ON a.id = o.account_id
                 LEFT JOIN hotel.verification_token t ON t.id = o.token_id
@@ -282,6 +283,10 @@ public class NotificationDispatcher {
                     : expired(deadline) ? new Skip("TOKEN_EXPIRED")
                     : send(() -> email.sendResetPasswordEmail(to, token, minutesLeft(deadline)));
             case "PASSWORD_CHANGED" -> send(() -> email.sendPasswordChangedEmail(to));
+            case "EMAIL_CHANGE" -> !"DA_KICH_HOAT".equals(status) ? new Skip("ACCOUNT_NOT_ACTIVE")
+                    : token==null || row.get("pending_email")==null ? new Skip("TOKEN_UNAVAILABLE")
+                    : expired(deadline) ? new Skip("TOKEN_EXPIRED")
+                    : send(() -> email.sendEmailChangeEmail((String)row.get("pending_email"),token));
             default -> new Skip("UNKNOWN_PURPOSE");
         };
     }
@@ -308,6 +313,18 @@ public class NotificationDispatcher {
                 + "Nhận phòng: " + row.get("check_in") + "\nTrả phòng: " + row.get("check_out")
                 + "\nTổng tiền: " + row.get("quoted_total");
         return send(() -> email.send(to, subject, text));
+    }
+
+    private Outcome renderReservationNotice(Object noticeId) {
+        var row=jdbc.queryForMap("""
+                SELECT n.subject,n.message,coalesce(nullif(c.email,''),u.email) AS email
+                FROM hotel.reservation_notice_requests n JOIN hotel.reservations r ON r.id=n.reservation_id
+                JOIN hotel.customers c ON c.id=r.customer_id LEFT JOIN hotel.users u ON u.id=c.user_id
+                WHERE n.id=?
+                """,noticeId);
+        String to=(String)row.get("email");
+        if(to==null || to.isBlank())return new Skip("NO_RECIPIENT");
+        return send(()->email.send(to,(String)row.get("subject"),(String)row.get("message")));
     }
 
     private Outcome renderInvoice(Object invoiceId) {

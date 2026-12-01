@@ -36,16 +36,39 @@ class SchemaCompatibilityCheckTest {
             admin.execute("CREATE DATABASE " + db);
         }
         Flyway.configure().dataSource(source("full_schema")).schemas("hotel").load().migrate();
+        admin.execute("CREATE DATABASE inventory_without_inactive_filter TEMPLATE full_schema");
+        String oldInventory=Files.readString(Path.of("src/main/resources/db/migration/V8__hotel_operations_baseline.sql"));
+        int inventoryStart=oldInventory.lastIndexOf("CREATE OR REPLACE FUNCTION available_count(");
+        int inventoryEnd=oldInventory.indexOf("$$;",inventoryStart)+3;
+        new JdbcTemplate(source("inventory_without_inactive_filter")).execute("SET search_path TO hotel; "+oldInventory.substring(inventoryStart,inventoryEnd));
+        admin.execute("CREATE DATABASE mandatory_walkin_email TEMPLATE full_schema");
+        new JdbcTemplate(source("mandatory_walkin_email")).execute("ALTER TABLE hotel.reservation_guest_contacts ALTER COLUMN email SET NOT NULL");
+        admin.execute("CREATE DATABASE no_policy_snapshot TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE no_cancellation TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE no_cancellation_guards TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE no_change_snapshots TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE no_branch_management TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE no_service_catalogue TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE no_audit_guards TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE no_security_audit_context TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE no_promotion_management TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE no_seasonal_price_management TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE no_maintenance_management TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE no_room_issues TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE no_review_criteria TEMPLATE full_schema");
+        admin.execute("CREATE DATABASE mandatory_cancel_reason TEMPLATE full_schema");
+        new JdbcTemplate(source("mandatory_cancel_reason")).execute("ALTER TABLE hotel.reservation_cancellations ADD CONSTRAINT reservation_cancellations_reason_check CHECK(length(btrim(reason))>0)");
+        new JdbcTemplate(source("no_cancellation")).execute("DROP TABLE hotel.reservation_notice_requests; DROP TABLE hotel.reservation_cancellations");
         operational("v10_schema");
         // V12 does not depend on hotel.account; applying it here isolates the missing V13.
         migration("v10_schema", "V9__legacy_jpa_tables.sql", "V10__google_subject.sql", "V12__payment_expiry_and_outbox.sql");
         operational("v13_without_v11");
         migration("v13_without_v11", "V9__legacy_jpa_tables.sql", "V10__google_subject.sql",
-                "V12__payment_expiry_and_outbox.sql", "V13__account_sessions_audit_outbox.sql");
+                "V12__payment_expiry_and_outbox.sql", "V13__account_sessions_audit_outbox.sql", "V14__account_profile_changes.sql", "V15__room_description.sql", "V16__cancellation_policy_snapshot.sql", "V17__reservation_cancellation.sql");
         // Every V11 and V13 marker is present, V12 was skipped (no Flyway history is consulted).
         operational("v13_without_v12");
         migration("v13_without_v12", "V9__legacy_jpa_tables.sql", "V10__google_subject.sql",
-                "V11__booking_identity_bridge.sql", "V13__account_sessions_audit_outbox.sql");
+                "V11__booking_identity_bridge.sql", "V13__account_sessions_audit_outbox.sql", "V14__account_profile_changes.sql", "V15__room_description.sql", "V16__cancellation_policy_snapshot.sql", "V17__reservation_cancellation.sql", "V18__reservation_changes.sql", "V19__optional_cancellation_reason.sql", "V20__booking_confirmation.sql", "V21__late_arrival_deadline.sql", "V22__no_show_processing.sql", "V23__branch_management.sql", "V24__service_catalogue_management.sql", "V25__append_only_audit.sql", "V26__security_audit_context.sql", "V27__promotion_management.sql", "V28__seasonal_price_management.sql", "V29__room_maintenance_management.sql", "V30__housekeeping_room_issues.sql", "V31__review_criteria.sql", "V32__walk_in_optional_contact_email.sql", "V33__inactive_room_inventory.sql", "V34__room_catalogue_version.sql");
         // Fully migrated, then an operator re-runs the pre-V12 cancel_reservation body from 02_operations.sql.
         Flyway.configure().dataSource(source("v12_reverted")).schemas("hotel").load().migrate();
         String operations = Files.readString(Path.of("../Hotel_Database/sql/02_operations.sql"));
@@ -61,12 +84,42 @@ class SchemaCompatibilityCheckTest {
     }
 
     /** The tables named in the finding; each one alone must stop an operational start-up. */
+    @Test void canonicalRoomIssuesRequireBothTableAndEnabledHistoryGuard(){
+        var jdbc=new JdbcTemplate(source("no_room_issues"));
+        jdbc.execute("ALTER TABLE hotel.room_issues DISABLE TRIGGER guard_room_issue_history");
+        checkOn("no_room_issues").withPropertyValues("hotel.booking.canonical-enabled=true").run(context->{
+            assertNotNull(context.getStartupFailure());assertTrue(rootMessage(context.getStartupFailure()).contains("V30"));
+        });
+        jdbc.execute("DROP TABLE hotel.room_issues");
+        checkOn("no_room_issues").withPropertyValues("hotel.booking.canonical-enabled=true").run(context->{
+            assertNotNull(context.getStartupFailure());assertTrue(rootMessage(context.getStartupFailure()).contains("V30"));
+        });
+    }
+
+    @Test void canonicalReviewCriteriaRequireColumnsAndConstraints(){
+        var jdbc=new JdbcTemplate(source("no_review_criteria"));
+        jdbc.execute("ALTER TABLE hotel.reviews DROP CONSTRAINT ck_reviews_location_score");
+        checkOn("no_review_criteria").withPropertyValues("hotel.booking.canonical-enabled=true").run(context->{
+            assertNotNull(context.getStartupFailure());assertTrue(rootMessage(context.getStartupFailure()).contains("V31"));
+        });
+        jdbc.execute("ALTER TABLE hotel.reviews ADD CONSTRAINT ck_reviews_location_score CHECK(location_score BETWEEN 1 AND 5)");
+        jdbc.execute("ALTER TABLE hotel.reviews DROP COLUMN amenities_score");
+        checkOn("no_review_criteria").withPropertyValues("hotel.booking.canonical-enabled=true").run(context->{
+            assertNotNull(context.getStartupFailure());assertTrue(rootMessage(context.getStartupFailure()).contains("V31"));
+        });
+    }
+
     private static final List<String> OPERATIONAL_TABLES =
-            List.of("payment_intents", "booking_confirmation_requests", "invoice_delivery_requests");
+            List.copyOf(SchemaCompatibilityCheck.OPERATIONAL_TABLES.keySet());
 
     private static ApplicationContextRunner checkOn(String db) {
+        // These catalog checks are sequential. Reuse one connection per context instead of opening
+        // a new PostgreSQL connection for every table/column; destroy it with the context.
+        var dataSource = new org.springframework.jdbc.datasource.SingleConnectionDataSource(
+                pg.getJdbcUrl("postgres", db), "postgres", "", true);
         return new ApplicationContextRunner()
-                .withBean(JdbcTemplate.class, () -> new JdbcTemplate(source(db)))
+                .withBean(DataSource.class, () -> dataSource)
+                .withBean(JdbcTemplate.class, () -> new JdbcTemplate(dataSource))
                 .withBean(SchemaCapabilities.class)
                 .withBean(SchemaCompatibilityCheck.class)
                 .withPropertyValues("spring.flyway.enabled=false");
@@ -88,7 +141,7 @@ class SchemaCompatibilityCheckTest {
                     assertNotNull(context.getStartupFailure(), table + " " + mode);
                     String message = rootMessage(context.getStartupFailure());
                     assertTrue(message.contains("hotel." + table + " is missing"), message);
-                    assertTrue(message.contains(table.equals("invoice_delivery_requests") ? "06_stay_contracts.sql" : "07_payment.sql"),
+                    assertTrue(message.contains(SchemaCompatibilityCheck.OPERATIONAL_TABLES.get(table)),
                             message);
                 });
             }
@@ -98,7 +151,9 @@ class SchemaCompatibilityCheckTest {
             assertNotNull(context.getStartupFailure());
             String message = rootMessage(context.getStartupFailure());
             for (String table : OPERATIONAL_TABLES) {
-                assertTrue(message.contains("hotel." + table + " is missing"), message);
+                if (!"01_schema.sql".equals(SchemaCompatibilityCheck.OPERATIONAL_TABLES.get(table))) {
+                    assertTrue(message.contains("hotel." + table + " is missing"), message);
+                }
             }
         });
     }
@@ -177,12 +232,170 @@ class SchemaCompatibilityCheckTest {
         }
     }
 
+    @Test
+    void walkInRefusesTheOldMandatoryEmailSnapshotOnlyWhenCanonicalIsEnabled(){
+        assertTrue(problems("mandatory_walkin_email",true,true).stream().anyMatch(p->p.contains("V32")));
+        assertTrue(problems("mandatory_walkin_email",false,true).isEmpty());
+    }
+
+    @Test
+    void roomDeactivationRejectsAnInventoryFunctionThatStillDeductsInactiveMaintenanceRooms(){
+        assertTrue(problems("inventory_without_inactive_filter",true,true).stream().anyMatch(p->p.contains("V33")));
+        assertTrue(problems("inventory_without_inactive_filter",false,true).isEmpty());
+    }
+
     private static List<String> problems(String db, boolean canonical, boolean basic) {
         return problems(db, SchemaCompatibilityCheck.OPERATIONAL, canonical, basic);
     }
 
     private static List<String> problems(String db, String mode, boolean canonical, boolean basic) {
-        return SchemaCompatibilityCheck.problems(new SchemaCapabilities(new JdbcTemplate(source(db))), mode, canonical, basic);
+        var dataSource = new org.springframework.jdbc.datasource.SingleConnectionDataSource(
+                pg.getJdbcUrl("postgres", db), "postgres", "", true);
+        try {
+            return SchemaCompatibilityCheck.problems(new SchemaCapabilities(new JdbcTemplate(dataSource)), mode, canonical, basic);
+        } finally {
+            dataSource.destroy();
+        }
+    }
+
+    @Test
+    void disabledOrMissingPolicySnapshotPreventsCanonicalStartup() {
+        var jdbc=new JdbcTemplate(source("no_policy_snapshot"));
+        jdbc.execute("ALTER TABLE hotel.reservation_details DISABLE TRIGGER snapshot_cancellation_policy");
+        var missing=problems("no_policy_snapshot",true,true);
+        assertEquals(1,missing.size());assertTrue(missing.get(0).contains("V16"),missing.toString());
+        assertEquals(List.of(),problems("no_policy_snapshot",false,true));
+        jdbc.execute("DROP TRIGGER snapshot_cancellation_policy ON hotel.reservation_details");
+        checkOn("no_policy_snapshot").withPropertyValues("hotel.booking.canonical-enabled=true").run(context->{
+            assertNotNull(context.getStartupFailure());assertTrue(rootMessage(context.getStartupFailure()).contains("V16"));
+        });
+    }
+
+    @Test
+    void disabledCancellationGuardsPreventCanonicalStartup() {
+        var jdbc=new JdbcTemplate(source("no_cancellation_guards"));
+        jdbc.execute("ALTER TABLE hotel.reservation_cancellations DISABLE TRIGGER guard_cancellation_outcome");
+        var missing=problems("no_cancellation_guards",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V17"));
+        jdbc.execute("ALTER TABLE hotel.reservation_cancellations ENABLE TRIGGER guard_cancellation_outcome");
+        jdbc.execute("ALTER TABLE hotel.refunds DISABLE TRIGGER guard_cancellation_refund");
+        missing=problems("no_cancellation_guards",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V17"));
+        assertEquals(List.of(),problems("no_cancellation_guards",false,true));
+    }
+
+    @Test
+    void mandatoryCancellationReasonIsRejectedForCanonicalUc10() {
+        var missing=problems("mandatory_cancel_reason",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V19"));
+        assertEquals(List.of(),problems("mandatory_cancel_reason",false,true));
+    }
+
+    @Test
+    void serviceCatalogueRequiresVersionAndNormalizedGroupNameIndex(){
+        var jdbc=new JdbcTemplate(source("no_service_catalogue"));
+        jdbc.execute("DROP INDEX hotel.uq_services_normalized_name");
+        var missing=problems("no_service_catalogue",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V24"));
+        assertEquals(List.of(),problems("no_service_catalogue",false,true));
+        jdbc.execute("ALTER TABLE hotel.services DROP COLUMN version");
+        missing=problems("no_service_catalogue",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V24"));
+    }
+
+    @Test
+    void auditHistoryRequiresAppendOnlyGuards(){
+        var jdbc=new JdbcTemplate(source("no_audit_guards"));
+        jdbc.execute("DROP TRIGGER guard_audit_history ON hotel.audit_logs");
+        var missing=problems("no_audit_guards",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V25"));
+        assertEquals(List.of(),problems("no_audit_guards",false,true));
+    }
+
+    @Test
+    void securityAuditNeedsIpAndSupportsUnknownLoginTargets(){
+        var jdbc=new JdbcTemplate(source("no_security_audit_context"));
+        jdbc.execute("ALTER TABLE hotel.account_audit_logs DROP COLUMN ip");
+        var missing=problems("no_security_audit_context",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V26"));
+        assertEquals(List.of(),problems("no_security_audit_context",false,true));
+        jdbc.execute("ALTER TABLE hotel.account_audit_logs ADD COLUMN ip inet");
+        jdbc.execute("ALTER TABLE hotel.account_audit_logs ALTER COLUMN target_account_id SET NOT NULL");
+        missing=problems("no_security_audit_context",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V26"));
+    }
+
+    @Test
+    void promotionManagementNeedsOptimisticVersion(){
+        var jdbc=new JdbcTemplate(source("no_promotion_management"));
+        jdbc.execute("ALTER TABLE hotel.promotions DROP COLUMN version");
+        var missing=problems("no_promotion_management",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V27"));
+        assertEquals(List.of(),problems("no_promotion_management",false,true));
+    }
+
+    @Test
+    void seasonalPricingNeedsHistoryVersionAndExpiryMetadata(){
+        var jdbc=new JdbcTemplate(source("no_seasonal_price_management"));
+        jdbc.execute("ALTER TABLE hotel.pricing_rules DROP COLUMN replaces_rule_id");
+        var missing=problems("no_seasonal_price_management",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V28"));
+        assertEquals(List.of(),problems("no_seasonal_price_management",false,true));
+        jdbc.execute("ALTER TABLE hotel.pricing_rules ADD COLUMN replaces_rule_id bigint");
+        jdbc.execute("ALTER TABLE hotel.pricing_rules DROP CONSTRAINT ck_pricing_expired_inactive");
+        missing=problems("no_seasonal_price_management",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V28"));
+    }
+
+    @Test
+    void maintenanceNeedsLifecycleMetadataAndImmutableHistory(){
+        var jdbc=new JdbcTemplate(source("no_maintenance_management"));
+        jdbc.execute("ALTER TABLE hotel.room_maintenance DROP COLUMN started_at");
+        var missing=problems("no_maintenance_management",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V29"));
+        assertEquals(List.of(),problems("no_maintenance_management",false,true));
+        jdbc.execute("ALTER TABLE hotel.room_maintenance ADD COLUMN started_at timestamptz");
+        jdbc.execute("ALTER TABLE hotel.room_maintenance DISABLE TRIGGER guard_maintenance_history");
+        missing=problems("no_maintenance_management",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V29"));
+    }
+
+    @Test
+    void branchManagementRequiresVersionAndNormalizedNameIndex(){
+        var jdbc=new JdbcTemplate(source("no_branch_management"));
+        jdbc.execute("DROP INDEX hotel.uq_branches_name_normalized");
+        var missing=problems("no_branch_management",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V23"));
+        assertEquals(List.of(),problems("no_branch_management",false,true));
+        jdbc.execute("ALTER TABLE hotel.branches DROP COLUMN version");
+        missing=problems("no_branch_management",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V23"));
+    }
+
+    @Test
+    void changesRequireImmutableDiscountHoldAndHistorySnapshots() {
+        var jdbc=new JdbcTemplate(source("no_change_snapshots"));
+        for(var guard:List.of("hotel.reservations DISABLE TRIGGER guard_original_discount",
+                "hotel.booking_hold_requests DISABLE TRIGGER snapshot_hold_request",
+                "hotel.reservation_changes DISABLE TRIGGER guard_change_history",
+                "hotel.reservation_change_refunds DISABLE TRIGGER guard_change_refund_link")) {
+            jdbc.execute("ALTER TABLE "+guard);
+            var missing=problems("no_change_snapshots",true,true);
+            assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V18"));
+            assertEquals(List.of(),problems("no_change_snapshots",false,true));
+            jdbc.execute("ALTER TABLE "+guard.replace("DISABLE","ENABLE"));
+        }
+        jdbc.execute("DROP TABLE hotel.reservation_change_refunds; DROP TABLE hotel.reservation_changes");
+        var missing=problems("no_change_snapshots",true,true);
+        assertEquals(1,missing.size(),missing.toString());assertTrue(missing.get(0).contains("V18"));
+    }
+
+    @Test
+    void canonicalCancellationRequiresItsOutcomeAndNoticeTables() {
+        var missing=problems("no_cancellation",true,true);
+        assertEquals(2,missing.size(),missing.toString());
+        assertTrue(missing.stream().allMatch(p->p.contains("V17__reservation_cancellation.sql")),missing.toString());
+        assertEquals(List.of(),problems("no_cancellation",false,true));
     }
 
     @Test
@@ -204,7 +417,7 @@ class SchemaCompatibilityCheckTest {
     @Test
     void accountTablesWithoutV13AreRejectedInEveryMode() {
         var legacy = problems("v10_schema", false, true);
-        assertTrue(legacy.stream().allMatch(p -> p.contains("V13")), legacy.toString());
+        assertTrue(legacy.stream().allMatch(p -> p.contains("V13") || p.contains("V14")), legacy.toString());
         assertTrue(legacy.stream().anyMatch(p -> p.contains("token_version")), legacy.toString());
         var canonical = problems("v10_schema", true, true);
         assertTrue(canonical.stream().anyMatch(p -> p.contains("V11")), canonical.toString());
@@ -214,7 +427,9 @@ class SchemaCompatibilityCheckTest {
     void reportOnlyDatabaseStartsOnlyInReportOnlyMode() {
         assertEquals(List.of(), problems("report_only", SchemaCompatibilityCheck.REPORT_ONLY, false, true));
         var operational = problems("report_only", false, true);
-        assertEquals(SchemaCompatibilityCheck.OPERATIONAL_TABLES.size() - 8, operational.size(), operational.toString());
+        long missing = SchemaCompatibilityCheck.OPERATIONAL_TABLES.values().stream()
+                .filter(script -> !"01_schema.sql".equals(script)).count();
+        assertEquals(missing, operational.size(), operational.toString());
         assertTrue(operational.stream().allMatch(p -> p.contains(" is missing: Payment and Checkout need it")), operational.toString());
         // No duplicate "lacks outbox worker columns" for a table that is missing altogether.
         assertTrue(operational.stream().noneMatch(p -> p.contains("lacks outbox worker columns")), operational.toString());

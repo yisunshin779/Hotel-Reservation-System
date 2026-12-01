@@ -35,7 +35,8 @@ public class JdbcStayRepository implements StayRepository {
         SELECT r.id,r.branch_id,r.room_type_id,r.room_number,r.occupancy,r.cleaning,r.floor,r.view_direction,
           (r.active AND r.deleted_at IS NULL AND rt.active AND rt.deleted_at IS NULL) AS active,
           EXISTS(SELECT 1 FROM hotel.room_maintenance m WHERE m.room_id=r.id AND m.active
-                 AND m.starts_on < ? AND m.ends_on > ?) AS maintained,
+            AND ((m.starts_on < ? AND m.ends_on > ?) OR m.starts_on <=
+                (SELECT (clock_timestamp() AT TIME ZONE b.timezone)::date FROM hotel.branches b WHERE b.id=r.branch_id))) AS maintained,
           EXISTS(SELECT 1 FROM hotel.room_assignments a WHERE a.room_id=r.id AND a.released_at IS NULL) AS assigned
         FROM hotel.rooms r JOIN hotel.room_types rt ON rt.id=r.room_type_id
         """;
@@ -113,7 +114,7 @@ public class JdbcStayRepository implements StayRepository {
         jdbc.update("UPDATE hotel.reservations SET status='CHECKED_IN',actual_checkin=?,updated_at=?,version=version+1 WHERE id=?",ts(now),ts(now),id);
     }
     @Override public void audit(long actor, long id, String action, String data) {
-        jdbc.update("INSERT INTO hotel.audit_logs(actor_id,action,entity_name,entity_id,after_data) VALUES(?,?,'reservations',?,?::jsonb)",actor,action,id,data);
+        jdbc.update("INSERT INTO hotel.audit_logs(actor_id,action,entity_name,entity_id,after_data,ip) VALUES(?,?,'reservations',?,?::jsonb,?::inet)",actor,action,id,data,com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
     }
     @Override public boolean recordPayment(long id, BigDecimal amount, String method, String key, long actor, Instant now) {
         // A globally unique obligation key is shared by UC08/UC15/UC19. The reservation row is
@@ -129,6 +130,7 @@ public class JdbcStayRepository implements StayRepository {
             if (!Set.of("UNPAID","PENDING").contains(status))
                 throw StayException.conflict("PAYMENT_STATE_CONFLICT","Khoản thanh toán không thể ghi nhận lại.");
             jdbc.update("UPDATE hotel.payments SET status='PAID',paid_at=?,recorded_by=? WHERE obligation_key=?",ts(now),actor,key);
+            jdbc.update("UPDATE hotel.payment_intents SET state='COMPLETED' WHERE payment_id=? AND state='ACTIVE'",p.get("id"));
             return true;
         }
         jdbc.update("""
@@ -316,7 +318,7 @@ public class JdbcStayRepository implements StayRepository {
               AND (?::bigint IS NULL OR payment_id=?) AND (?::bigint IS NULL OR id<>?)
             """,BigDecimal.class,id,paymentId,paymentId,excludingId,excludingId);
     }
-    @Override public Refund createRefund(long id, long paymentId, BigDecimal amount, String key, String reason, boolean done, long actor, Instant now) {
+    @Override public Refund createRefund(long id, long paymentId, BigDecimal amount, String key, String reason, boolean done, Long actor, Instant now) {
         Long refundId=jdbc.queryForObject("""
             INSERT INTO hotel.refunds(reservation_id,payment_id,amount,status,idempotency_key,reason,recorded_by,completed_at)
             VALUES(?,?,?,?,?,?,?,?) RETURNING id

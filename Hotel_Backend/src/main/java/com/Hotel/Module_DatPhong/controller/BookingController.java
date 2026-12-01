@@ -46,9 +46,6 @@ public class BookingController {
             List<?> availableRooms = canonicalEnabled ? canonical.search(request)
                     : bookingService.searchAvailableRooms(request);
             
-            if (availableRooms.isEmpty()) {
-                return ResponseEntity.ok("Không có phòng trống phù hợp với khoảng thời gian này.");
-            }
             return ResponseEntity.ok(availableRooms);
             
         } catch (IllegalArgumentException e) {

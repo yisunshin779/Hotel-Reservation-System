@@ -28,6 +28,8 @@ public class BookingService {
     private final ReservationRepository reservationRepository;
     private final RoomTypeRepository roomTypeRepository;
     private final MockPaymentPolicy mockPayments;
+    @org.springframework.beans.factory.annotation.Value("${hotel.schema.mode:operational}")
+    private String schemaMode = "operational";
 
     public BookingService(@Lazy RedissonClient redissonClient,
                           ReservationRepository reservationRepository,
@@ -77,6 +79,7 @@ public class BookingService {
     @Scheduled(fixedRate = 60000)
     @Transactional
     public void cleanUpExpiredReservations() {
+        if (!"operational".equals(schemaMode)) return;
         // Tính toán mốc thời gian của 15 phút trước
         LocalDateTime cutoffTime = LocalDateTime.now().minusMinutes(15);
         
