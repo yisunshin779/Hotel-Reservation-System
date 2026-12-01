@@ -13,4 +13,5 @@ public interface GuestReservationRepository {
     ReservationView.Page history(long customer,ReservationView.Filter filter);
     ReservationView.Detail detail(long customer,String code);
     Optional<ReviewAction> reviewAction(long reservationId);
+    boolean closedInvoice(long reservationId);
 }

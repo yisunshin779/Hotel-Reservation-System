@@ -73,4 +73,7 @@ public class JdbcGuestReservationRepository implements GuestReservationRepositor
             """,(rs,row)->new ReviewAction(instant(rs,"created_at"),rs.getDate("branch_today").toLocalDate()),reservationId)
             .stream().findFirst();
     }
+    public boolean closedInvoice(long reservationId){
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM hotel.invoices WHERE reservation_id=? AND status='CLOSED')",Boolean.class,reservationId));
+    }
 }

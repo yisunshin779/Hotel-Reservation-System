@@ -53,6 +53,7 @@ public class GuestReservationService {
                 }
             }
         }
+        if("CHECKED_OUT".equals(r.status())&&repository.closedInvoice(r.reservationId()))actions.add("INVOICE");
         actions.add("SUPPORT");
         return new ReservationView.Detail(result.reservation(),result.guest(),result.specialRequests(),result.rooms(),result.nights(),
                 result.payments(),result.refunds(),result.services(),result.assignments(),actions);
