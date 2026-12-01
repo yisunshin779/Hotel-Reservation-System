@@ -247,6 +247,8 @@ class AccountBookingIntegrationTest {
         String staffToken = linkedBearer("lifecycle-login@example.test", staff);
         String otherStaffToken = linkedBearer("other-login@example.test", otherStaff);
         String cleanerToken = linkedBearer("cleaner-login@example.test", cleaner);
+        mvc.perform(get("/api/v1/accounts/me").header("Authorization", cleanerToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.hotelRole").value("HOUSEKEEPING"));
         String otherCleanerToken = linkedBearer("other-cleaner-login@example.test", otherCleaner);
         long type = jdbc.queryForObject("""
                 INSERT INTO hotel.room_types(branch_id,name,capacity,base_price)
@@ -831,6 +833,9 @@ class AccountBookingIntegrationTest {
         var two = searchResult(token, type, start, end, 2, 2);
         assertEquals(0, new java.math.BigDecimal("700").compareTo(two.path("tongGiaKyO").decimalValue()));
         assertEquals(0, new java.math.BigDecimal("100").compareTo(two.path("giaTienCoBan").decimalValue()));
+        assertEquals(fixture[0], two.path("branchId").asLong());
+        assertEquals(jdbc.queryForObject("SELECT name FROM hotel.branches WHERE id=?", String.class, fixture[0]),
+                two.path("branchName").asText());
         assertEquals(2, two.path("soLuongPhong").asInt());
         assertEquals(3, two.path("soDem").asInt());
         assertEquals(2, two.path("tongSoPhong").asInt());

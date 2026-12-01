@@ -1,3 +1,4 @@
+import { BACKEND_ENABLED } from '../api/backend'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -114,7 +115,7 @@ export default function RoomDetailPage() {
     p.adults < 1 || p.rooms < 1 || p.rooms > 5 || p.children < 0
       ? 'Số người lớn từ 1, số phòng từ 1 đến 5.'
       : ''
-  const ready = !!p.branchId && !dateError && !countError
+  const ready = !BACKEND_ENABLED && !!p.branchId && !dateError && !countError
 
   // Báo giá trực tiếp: tự tính lại mỗi khi khách đổi ngày, số người hoặc số phòng
   const quote = useQuery({
@@ -233,7 +234,7 @@ export default function RoomDetailPage() {
         </div>
 
         {/* Khung đặt phòng luôn nằm bên phải */}
-        <form className="panel book-box" onSubmit={handleSubmit}>
+        {BACKEND_ENABLED ? <aside className="panel book-box"><h2>Chọn ngày lưu trú</h2><p>Xem giá và số phòng còn trống tại từng chi nhánh.</p><Link className="btn primary" to="/search">Xem phòng trống</Link></aside> : <form className="panel book-box" onSubmit={handleSubmit}>
           <div className="price">{vnd(r.basePrice)} <small>/ đêm</small></div>
           <small className="note">Giá từ, tính theo ngày thường</small>
 
@@ -308,7 +309,7 @@ export default function RoomDetailPage() {
             {check.isPending ? 'Đang kiểm tra...' : user ? 'Đặt phòng' : 'Đăng nhập để đặt phòng'}
           </button>
           <small className="note">Chưa bị tính phí. Bạn xem lại tổng tiền ở bước sau.</small>
-        </form>
+        </form>}
       </div>
     </>
   )

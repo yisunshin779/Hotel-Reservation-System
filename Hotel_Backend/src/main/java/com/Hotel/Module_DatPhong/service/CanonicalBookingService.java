@@ -37,7 +37,7 @@ public class CanonicalBookingService {
         }
         stayLength.require(request.ngayNhan(), request.ngayTra());
         return jdbc.query("""
-                SELECT rt.id, rt.name, rt.base_price, rt.capacity, stock.rooms, stock.nights, stock.per_room, stock.prices, q.wanted
+                SELECT rt.id, rt.name, rt.branch_id, b.name AS branch_name, rt.base_price, rt.capacity, stock.rooms, stock.nights, stock.per_room, stock.prices, q.wanted
                 FROM hotel.room_types rt
                 JOIN hotel.branches b ON b.id = rt.branch_id AND b.active AND b.deleted_at IS NULL
                 CROSS JOIN LATERAL (
@@ -62,7 +62,7 @@ public class CanonicalBookingService {
                         rs.getInt("wanted"),
                         rs.getInt("nights"),
                         rs.getBigDecimal("per_room").multiply(BigDecimal.valueOf(rs.getInt("wanted"))),
-                        nightPrices(request.ngayNhan(), (Object[]) rs.getArray("prices").getArray())),
+                        nightPrices(request.ngayNhan(), (Object[]) rs.getArray("prices").getArray()), rs.getLong("branch_id"), rs.getString("branch_name")),
                 request.ngayNhan(), request.ngayTra(), request.soLuongPhong(), guests, guests);
     }
 

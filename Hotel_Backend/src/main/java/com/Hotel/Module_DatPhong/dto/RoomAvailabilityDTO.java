@@ -23,7 +23,7 @@ public record RoomAvailabilityDTO(
         int soLuongPhong,
         int soDem,
         BigDecimal tongGiaKyO,
-        List<NightPrice> giaTheoDem) {
+        List<NightPrice> giaTheoDem, long branchId, String branchName) {
 
     public record NightPrice(LocalDate ngay, BigDecimal gia) {}
 }

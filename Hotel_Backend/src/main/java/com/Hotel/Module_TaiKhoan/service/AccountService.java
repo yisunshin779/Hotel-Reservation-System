@@ -48,7 +48,7 @@ public class AccountService {
     public AccountProfileResponseDTO getCurrentProfile(String email) {
         Account account = accountRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông tin tài khoản."));
-        return AccountProfileResponseDTO.fromEntity(account);
+        return selfProfile(account);
     }
 
     /**
@@ -84,7 +84,7 @@ public class AccountService {
                     WHERE user_id = ? AND deleted_at IS NULL
                     """, name, phone, linkedUser);
         }
-        return AccountProfileResponseDTO.fromEntity(saved);
+        return selfProfile(saved);
     }
 
     public List<AccountProfileResponseDTO> getAllAccounts() {
@@ -124,7 +124,7 @@ public class AccountService {
         target.revokeTokens();
         Account saved = accountRepository.saveAndFlush(target);
         audit(actorId, target.getId(), "ACCOUNT_ROLE_CHANGED", "vai_tro", before, newRole);
-        return AccountProfileResponseDTO.fromEntity(saved);
+        return selfProfile(saved);
     }
 
     /**
@@ -168,7 +168,7 @@ public class AccountService {
             resumeVerificationEmail(target.getId());
         }
         audit(actorId, target.getId(), unlock ? "ACCOUNT_UNLOCKED" : "ACCOUNT_LOCKED", "trang_thai", before, after);
-        return AccountProfileResponseDTO.fromEntity(saved);
+        return selfProfile(saved);
     }
 
     /**
@@ -257,6 +257,20 @@ public class AccountService {
                 INSERT INTO hotel.account_audit_logs(actor_account_id, target_account_id, action, before_data, after_data)
                 VALUES (?, ?, ?, jsonb_build_object(?::text, ?::text), jsonb_build_object(?::text, ?::text))
                 """, actor, target, action, field, before, field, after);
+    }
+
+    private AccountProfileResponseDTO selfProfile(Account account) {
+        var profile = AccountProfileResponseDTO.fromEntity(account);
+        Long user = linkedUser(account.getId());
+        if (user != null) {
+            jdbc.query("SELECT r.code, u.branch_id FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id "
+                    + "WHERE u.id=? AND u.active AND u.deleted_at IS NULL AND (u.locked_until IS NULL OR u.locked_until<=now())",
+                    (rs, row) -> {
+                        profile.setHotelIdentity(rs.getString("code"), rs.getObject("branch_id", Long.class));
+                        return true;
+                    }, user);
+        }
+        return profile;
     }
 
     private Long linkedUser(UUID account) {

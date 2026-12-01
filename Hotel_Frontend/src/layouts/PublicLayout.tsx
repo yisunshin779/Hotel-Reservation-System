@@ -1,3 +1,4 @@
+import { BACKEND_ENABLED } from '../api/backend'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../store/auth'
 import Dropdown from '../components/Dropdown'
@@ -42,7 +43,7 @@ export default function PublicLayout() {
           </Dropdown>
         </nav>
 
-        {user && <NotificationsBell />}
+        {user && !BACKEND_ENABLED && <NotificationsBell />}
         {user ? (
           <Dropdown
             align="right"
