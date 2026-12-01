@@ -23,7 +23,7 @@ public class ReviewService {
         this.repository=repository;this.customers=customers;this.settings=settings;
     }
 
-    public Review submit(Session session,String code,Write input){
+    public Review submit(Session session,String code,Write input,String ip){
         long customer=customer(session);
         var reservation=repository.reservation(code,true);
         var before=repository.review(reservation.id(),false).orElse(null);
@@ -32,10 +32,10 @@ public class ReviewService {
         if(input==null)throw new ReviewException(400,"INVALID_REVIEW","Review data is required.");
         var draft=input.draft();draft.validate(settings.policy());
         long roomType=selectRoomType(reservation.id(),input.roomTypeId(),null);
-        return repository.create(reservation,roomType,draft);
+        return repository.create(reservation,roomType,draft,customers.customerActor(customer),ip);
     }
 
-    public Review edit(Session session,String code,Write input){
+    public Review edit(Session session,String code,Write input,String ip){
         long customer=customer(session);
         var reservation=repository.reservation(code,true);
         var before=repository.review(reservation.id(),true).orElse(null);
@@ -44,7 +44,7 @@ public class ReviewService {
         if(input==null)throw new ReviewException(400,"INVALID_REVIEW","Review data is required.");
         var draft=input.draft();draft.validate(settings.policy());
         long roomType=selectRoomType(reservation.id(),input.roomTypeId(),before.roomTypeId());
-        return repository.update(reservation,before,roomType,draft);
+        return repository.update(reservation,before,roomType,draft,customers.customerActor(customer),ip);
     }
 
     @Transactional(readOnly=true)

@@ -19,8 +19,12 @@ public class ReviewController {
     public Review mine(Authentication authentication,@PathVariable String code){return service.mine(session(authentication),code);}
 
     @PostMapping("/api/v1/bookings/mine/{code}/review") @ResponseStatus(HttpStatus.CREATED)
-    public Review submit(Authentication authentication,@PathVariable String code,@RequestBody ReviewService.Write body){return service.submit(session(authentication),code,body);}
+    public Review submit(Authentication authentication,@PathVariable String code,@RequestBody ReviewService.Write body,jakarta.servlet.http.HttpServletRequest request){
+        return service.submit(session(authentication),code,body,request.getRemoteAddr());
+    }
 
     @PutMapping("/api/v1/bookings/mine/{code}/review")
-    public Review edit(Authentication authentication,@PathVariable String code,@RequestBody ReviewService.Write body){return service.edit(session(authentication),code,body);}
+    public Review edit(Authentication authentication,@PathVariable String code,@RequestBody ReviewService.Write body,jakarta.servlet.http.HttpServletRequest request){
+        return service.edit(session(authentication),code,body,request.getRemoteAddr());
+    }
 }

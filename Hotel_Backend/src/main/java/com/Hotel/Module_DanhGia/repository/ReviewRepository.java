@@ -11,7 +11,7 @@ public interface ReviewRepository {
     Reservation reservation(String code,boolean lock);
     List<Long> purchasedRoomTypes(long reservationId);
     Optional<Review> review(long reservationId,boolean lock);
-    Review create(Reservation reservation,long roomTypeId,ReviewDraft draft);
-    Review update(Reservation reservation,Review before,long roomTypeId,ReviewDraft draft);
+    Review create(Reservation reservation,long roomTypeId,ReviewDraft draft,long actor,String ip);
+    Review update(Reservation reservation,Review before,long roomTypeId,ReviewDraft draft,long actor,String ip);
     java.time.Instant now();
 }
