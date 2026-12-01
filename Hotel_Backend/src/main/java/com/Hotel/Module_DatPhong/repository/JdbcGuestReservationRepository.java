@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -63,5 +64,13 @@ public class JdbcGuestReservationRepository implements GuestReservationRepositor
         var reservation=jdbc.query(SELECT+" WHERE r.customer_id=? AND r.code=?",JdbcGuestReservationRepository::summary,customer,code).stream().findFirst()
                 .orElseThrow(()->new BookingReadException(404,"RESERVATION_NOT_FOUND","Không tìm thấy đơn đặt phòng của bạn."));
         return details.read(reservation);
+    }
+    public Optional<ReviewAction> reviewAction(long reservationId){
+        return jdbc.query("""
+            SELECT v.created_at,(clock_timestamp() AT TIME ZONE b.timezone)::date AS branch_today
+            FROM hotel.reservations r JOIN hotel.branches b ON b.id=r.branch_id
+            LEFT JOIN hotel.reviews v ON v.reservation_id=r.id WHERE r.id=?
+            """,(rs,row)->new ReviewAction(instant(rs,"created_at"),rs.getDate("branch_today").toLocalDate()),reservationId)
+            .stream().findFirst();
     }
 }

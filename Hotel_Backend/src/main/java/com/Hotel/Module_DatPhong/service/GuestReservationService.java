@@ -2,8 +2,10 @@ package com.Hotel.Module_DatPhong.service;
 
 import com.Hotel.Module_DatPhong.entity.*;
 import com.Hotel.Module_DatPhong.repository.GuestReservationRepository;
+import com.Hotel.Module_DanhGia.config.ReviewPolicySettings;
 import com.Hotel.Module_TaiKhoan.security.JwtTokenProvider;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -13,7 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class GuestReservationService {
     private static final Set<String> STATES=Set.of("PENDING_PAYMENT","CONFIRMED","CHECKED_IN","CHECKED_OUT","CANCELLED","NO_SHOW");
     private final GuestReservationRepository repository;
-    public GuestReservationService(GuestReservationRepository repository){this.repository=repository;}
+    private final ReviewPolicySettings reviewPolicies;
+    public GuestReservationService(GuestReservationRepository repository,ReviewPolicySettings reviewPolicies){this.repository=repository;this.reviewPolicies=reviewPolicies;}
     private long customer(JwtTokenProvider.Session session){
         if(session==null)throw new BookingReadException(401,"AUTHENTICATION_REQUIRED","Vui lòng đăng nhập.");
         return repository.customer(session.accountId(),session.version()==null?0:session.version())
@@ -28,8 +31,8 @@ public class GuestReservationService {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public ReservationView.Detail detail(JwtTokenProvider.Session session,String code){
         if(code==null || code.isBlank())throw new IllegalArgumentException("Mã đặt phòng không hợp lệ.");
-        var result=repository.detail(customer(session),code);
-        // Only advertise routes implemented in this revision. UC10/UC12/UC13 will add their actions.
+        long customer=customer(session);
+        var result=repository.detail(customer,code);
         var r=result.reservation();
         var actions=new java.util.ArrayList<String>();
         if("PENDING_PAYMENT".equals(r.status()) && r.holdExpiresAt()!=null && r.holdExpiresAt().isAfter(repository.now()))actions.add("PAYMENT");
@@ -39,6 +42,17 @@ public class GuestReservationService {
         var allocated=result.refunds().stream().filter(f->Set.of("PENDING","DONE").contains(f.status()))
                 .map(ReservationView.Refund::amount).reduce(java.math.BigDecimal.ZERO,java.math.BigDecimal::add);
         if("CONFIRMED".equals(r.status()) && r.totalAmount().subtract(r.paidAmount()).add(allocated).signum()>0)actions.add("PAYMENT");
+        if("CHECKED_OUT".equals(r.status())&&reviewPolicies.policy().configured()){
+            var review=repository.reviewAction(r.reservationId()).orElse(null);
+            if(review!=null){
+                if(review.submittedAt()==null&&!review.branchToday().isBefore(r.checkOut())
+                        &&!review.branchToday().isAfter(r.checkOut().plusDays(30)))actions.add("REVIEW");
+                else if(review.submittedAt()!=null){
+                    var now=repository.now();
+                    if(!now.isBefore(review.submittedAt())&&!now.isAfter(review.submittedAt().plus(7,ChronoUnit.DAYS)))actions.add("EDIT_REVIEW");
+                }
+            }
+        }
         actions.add("SUPPORT");
         return new ReservationView.Detail(result.reservation(),result.guest(),result.specialRequests(),result.rooms(),result.nights(),
                 result.payments(),result.refunds(),result.services(),result.assignments(),actions);

@@ -14,9 +14,10 @@ public final class ReviewContentPolicy {
             .map(term->term==null?"":normalize(term).strip()).distinct().toList();
     }
     public void requireConfigured(){
-        if(maxCharacters==null||maxCharacters<=0||forbiddenTerms.isEmpty()||forbiddenTerms.contains(""))
+        if(!configured())
             throw new ReviewException(503,"REVIEW_POLICY_REQUIRED","Configure the review length limit and forbidden terms before accepting reviews.");
     }
+    public boolean configured(){return maxCharacters!=null&&maxCharacters>0&&!forbiddenTerms.isEmpty()&&!forbiddenTerms.contains("");}
     public void validate(String content){
         requireConfigured();
         if(content==null)return;
