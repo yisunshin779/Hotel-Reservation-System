@@ -53,8 +53,8 @@ hotel:
     mode: ${HOTEL_SCHEMA_MODE:operational}
   booking:
     canonical-enabled: ${HOTEL_CANONICAL_BOOKING_ENABLED:false}
-    # UC20 is still being verified; explicitly opt in after reviewing the pending policy decisions.
-    no-show-enabled: ${HOTEL_NO_SHOW_ENABLED:false}
+    # UC20 requires the scheduled scan; it runs only with operational schema and canonical bookings.
+    no-show-enabled: ${HOTEL_NO_SHOW_ENABLED:true}
     no-show-scan-ms: ${HOTEL_NO_SHOW_SCAN_MS:60000}
     # Longest stay accepted by canonical search and hold. 90 is a technical default (no business limit is specified).
     max-nights: ${HOTEL_BOOKING_MAX_NIGHTS:90}

@@ -48,19 +48,22 @@ Tên chuẩn hóa khoảng trắng/hoa thường phải duy nhất, cập nhật
 phiên bản cũ trả 409 `STALE_BRANCH_VERSION`. Tạo/sửa ghi audit trước/sau, không sửa trạng thái hoạt động.
 Ngưng hoạt động OC-30.02 đang chờ quyết định về đơn đã check-in từ ngày trước; chưa có endpoint ngưng.
 
-UC20.02 V22 đang kiểm thử. `HOTEL_NO_SHOW_ENABLED=false` mặc định; bật true chỉ cùng canonical và schema
-operational sau khi kiểm tra chính sách. Chu kỳ kỹ thuật `HOTEL_NO_SHOW_SCAN_MS=60000`.
+UC20.02 V22 đã có xử lý tự động theo báo cáo. `HOTEL_NO_SHOW_ENABLED=true` mặc định; job chỉ chạy khi
+schema ở chế độ operational và `HOTEL_CANONICAL_BOOKING_ENABLED=true`. Có thể đặt `HOTEL_NO_SHOW_ENABLED=false`
+để tạm dừng. Chu kỳ kỹ thuật `HOTEL_NO_SHOW_SCAN_MS=60000`.
 Job kiểm tra deadline bằng giờ PostgreSQL, mỗi đơn một giao dịch, khóa SKIP LOCKED; chỉ xử lý CONFIRMED chưa
 check-in và chưa có kết quả no-show. Phí mặc định theo báo cáo là giá đã chốt của đêm đầu nhân số phòng.
 Không tạo khoản thu cho đơn chưa thực thu. Nhả tồn, hoàn lượt mã, kết quả phí, hoàn qua UC11 và thông báo cùng giao dịch.
-Hoàn CASH chờ lễ tân, MOCK giả lập ngay; kết quả no-show giữ bất biến. Cấu hình phí khác mặc định và API khôi phục
-đơn còn thiếu; UC20 chưa hoàn tất.
+Hoàn CASH chờ lễ tân, MOCK giả lập ngay; kết quả no-show giữ bất biến. D06 đã chốt khôi phục giữ nguyên phí và
+lịch sử hoàn; `POST /api/v1/reception/reservations/{code}/no-show/restore` đã kiểm tra tồn rồi khôi phục trạng thái.
+Không cấu hình mức phí khác vì báo cáo chỉ nêu chính sách mặc định đêm đầu.
 
 UC20.01 đang triển khai qua V21: `PUT /api/reservations/{id}/arrival-deadline` nhận
 `{deadline,expectedVersion,reason?}`, dành cho lễ tân đúng chi nhánh. `deadline` là thời điểm ISO có múi giờ.
 Đơn phải CONFIRMED, chưa check-in; giá trị chưa cấu hình dùng 23:59 ngày nhận theo múi giờ chi nhánh.
-Ghi thay đổi dưới khóa đơn, tăng version và audit; request cũ trả 409. Giới hạn tối đa gia hạn còn chờ người dùng
-chốt, và job no-show/khôi phục chưa triển khai. Chưa coi UC20 hoàn tất.
+Ghi thay đổi dưới khóa đơn, tăng version và audit; request cũ trả 409. D05 đã chốt: hạn mới phải sau hạn cũ,
+còn ở tương lai và trước giờ checkout theo múi giờ chi nhánh; `ArrivalDeadlineService` kiểm tra đủ các điều kiện.
+Các API và job UC20 đã có; compile gần nhất thành công, chưa chạy test trong lượt cập nhật này.
 
 UC07 V20 đang triển khai: `POST /api/v1/bookings/preview` nhận Request gồm `draft,guest,specialRequests,promotionCode,paymentMode`.
 `guest` gồm `fullName,email,phone`; `paymentMode` là `FULL`, `DEPOSIT` hoặc `PAY_AT_HOTEL`.
