@@ -1,3 +1,4 @@
+import { BACKEND_ENABLED } from '../api/backend'
 import { useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../store/auth'
@@ -11,6 +12,7 @@ const ROLE_LABEL: Record<string, string> = {
   manager: 'Quản lý',
   admin: 'Quản trị viên',
   guest: 'Khách hàng',
+  housekeeping: 'Dọn phòng',
 }
 
 const GROUPS = [
@@ -66,7 +68,7 @@ export default function DashboardLayout() {
           <div key={g.title}>
             <div className="dsh-group">{g.title}</div>
             <nav>
-              {g.items.map((i) => (
+              {g.items.filter(i => user?.role !== 'housekeeping' || i.to === '/dashboard' || i.to === '/dashboard/housekeeping').map((i) => (
                 <NavLink key={i.to} to={i.to} end={i.end} onClick={() => setOpen(false)}>{i.label}</NavLink>
               ))}
             </nav>
@@ -96,7 +98,7 @@ export default function DashboardLayout() {
         <header className="dsh-top">
           <button className="dsh-burger" onClick={() => setOpen(true)} aria-label="Mở menu">☰</button>
           <span className="dsh-crumb">{TITLES[pathname] ?? 'Quản lý'}</span>
-          <NotificationsBell />
+          {!BACKEND_ENABLED && <NotificationsBell />}
           <Link to="/" className="btn">← Trang khách</Link>
         </header>
         <main className="dsh-main"><PageTransition /></main>

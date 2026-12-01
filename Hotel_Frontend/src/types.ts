@@ -1,4 +1,4 @@
-export type Role = "guest" | "receptionist" | "manager" | "admin";
+export type Role = "guest" | "receptionist" | "manager" | "admin" | "housekeeping";
 export type ReservationStatus =
   | "Pending" | "Confirmed" | "CheckedIn" | "CheckedOut"
   | "Cancelled" | "Expired" | "NoShow";

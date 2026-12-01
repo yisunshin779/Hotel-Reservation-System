@@ -1,32 +1,36 @@
-# Hotel Frontend
+# Sứ Hotel Frontend
 
-Giao diện web cho Hệ thống đặt phòng khách sạn (React + TypeScript + Vite).
+React + TypeScript + Vite.
 
-## Chạy thử
-    cd Hotel_Frontend
+## Chạy
+
     npm install
     npm run dev
-Mở http://localhost:5173
 
-## Tài khoản demo (dữ liệu giả)
-- Khách: khach@example.com / 12345678
-- Lễ tân: letan@example.com / 12345678
-- Quản trị: admin@example.com / 12345678
+Frontend cần chạy tại http://localhost:5173 theo cấu hình CORS backend.
 
 ## Nối backend
-Hiện chạy bằng dữ liệu giả (USE_MOCK = true trong src/api/hotel.ts).
-Các điểm cần đối chiếu với backend ghi trong TODO-API.md.
 
-## Docker
-docker build -t hotel-frontend .
-docker run -p 8081:80 hotel-frontend
-## Nối API tài khoản backend
+Sao chép .env.example thành .env.local (không commit), rồi restart Vite.
+VITE_USE_MOCK_AUTH=false bật các màn hình Account, tìm/giữ phòng, thanh toán, tra cứu đơn,
+nhận/trả phòng, hóa đơn, dọn phòng và báo cáo. VITE_API_BASE_URL mặc định http://localhost:8080/api.
+Đăng xuất tài khoản demo cũ và đăng nhập bằng tài khoản backend.
 
-1. Sao chép `.env.example` thành `.env`.
-2. Đảm bảo backend chạy ở `http://localhost:8080` và frontend ở `http://localhost:5173`.
-3. Khởi động lại Vite sau khi đổi biến môi trường. `VITE_USE_MOCK_AUTH=false` bật đăng nhập/đăng ký/hồ sơ backend; các module chưa có API khớp vẫn dùng mock.
-4. Đăng ký cần mở email xác thực trước khi đăng nhập. Quên mật khẩu gửi liên kết tới `/reset-password?token=...`.
+Backend cần HOTEL_CANONICAL_BOOKING_ENABLED=true, database operational đã migrate tới V13,
+và liên kết tài khoản nghiệp vụ hợp lệ. Xem README trong Hotel_Backend.
+Vai trò nghiệp vụ trong profile giúp frontend đưa lễ tân/dọn phòng/quản lý đến đúng màn hình;
+quyền thực tế vẫn do backend kiểm tra.
 
-Xem `TODO-API.md` để biết các module còn mock và schema API còn thiếu.
+Đăng ký cần xác minh email. Giữ lại mã đơn để tra cứu ở Đơn của tôi.
+Thanh toán QR hiện là mô phỏng; tiền mặt được ghi nhận riêng bởi nhân viên.
+Dữ liệu giới thiệu phòng và một số module chưa có API vẫn là dữ liệu mẫu;
+xem TODO-API.md để biết phạm vi chi tiết.
 
-Khi dùng auth backend, trang `/dashboard/accounts` cũng gọi API quản trị tài khoản để xem danh sách, đổi vai trò và khóa/mở khóa tài khoản (chỉ dành cho admin).
+## Chế độ demo
+
+Đặt VITE_USE_MOCK_AUTH=true và restart Vite để dùng luồng mock.
+Tài khoản demo: khach@example.com, letan@example.com, admin@example.com; mật khẩu 12345678.
+
+## Build
+
+    npm run build
