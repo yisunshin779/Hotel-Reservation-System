@@ -123,10 +123,11 @@ public class ReservationChangeService {
     @Transactional
     public ReservationChange.Result confirmByStaff(String email,JwtTokenProvider.Session session,String code,UUID key,
             ReservationChange.Target input,Long version,String quoteToken,String ip){
+        var actor=staff(email,session);
         var target=normalize(input);
         if(key==null||version==null||version<0||quoteToken==null||!quoteToken.matches("[0-9a-f]{64}"))
             throw new IllegalArgumentException("Cần khóa yêu cầu, phiên bản đơn và mã báo giá đã xem.");
-        var actor=staff(email,session);Long branch=branch(actor);
+        Long branch=branch(actor);
         var context=changes.scoped(branch,code,true);
         String requestHash=hash(List.of(target,version,quoteToken));
         var replay=changes.replay(context.id(),key);
