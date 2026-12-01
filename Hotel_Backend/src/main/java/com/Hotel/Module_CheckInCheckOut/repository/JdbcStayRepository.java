@@ -114,7 +114,11 @@ public class JdbcStayRepository implements StayRepository {
         jdbc.update("UPDATE hotel.reservations SET status='CHECKED_IN',actual_checkin=?,updated_at=?,version=version+1 WHERE id=?",ts(now),ts(now),id);
     }
     @Override public void audit(long actor, long id, String action, String data) {
-        jdbc.update("INSERT INTO hotel.audit_logs(actor_id,action,entity_name,entity_id,after_data,ip) VALUES(?,?,'reservations',?,?::jsonb,?::inet)",actor,action,id,data,com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
+        audit(actor,id,action,null,data);
+    }
+    @Override public void audit(long actor, long id, String action, String before, String after) {
+        jdbc.update("INSERT INTO hotel.audit_logs(actor_id,action,entity_name,entity_id,before_data,after_data,ip) VALUES(?,?,'reservations',?,?::jsonb,?::jsonb,?::inet)",
+                actor,action,id,before,after,com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
     }
     @Override public boolean recordPayment(long id, BigDecimal amount, String method, String key, long actor, Instant now) {
         // A globally unique obligation key is shared by UC08/UC15/UC19. The reservation row is

@@ -31,7 +31,7 @@ public class CheckInService {
         var checked=validateGuest(guest);
         var rooms=candidates(r);
         repo.saveGuest(id,checked,actor.id(),clock.instant());
-        repo.audit(actor.id(),id,"VERIFY_STAY_GUEST","{}");
+        repo.audit(actor.id(),id,"VERIFY_STAY_GUEST",null,"{\"primaryGuestVerified\":true}");
         return rooms;
     }
     private StayGuest validateGuest(StayGuest guest) {
@@ -133,7 +133,11 @@ public class CheckInService {
         }
         repo.freezeTax(id);
         repo.markCheckedIn(id, now);
-        repo.audit(actor.id(), id, "CHECK_IN", "{}"); // Never log identity documents.
+        String roomIdsJson=rooms.stream().map(room->Long.toString(room.id()))
+                .collect(java.util.stream.Collectors.joining(",","[","]"));
+        repo.audit(actor.id(),id,"CHECK_IN",
+                "{\"status\":\""+r.status().name()+"\",\"assignedRoomIds\":[]}",
+                "{\"status\":\"CHECKED_IN\",\"assignedRoomIds\":"+roomIdsJson+"}"); // Never log identity documents.
         var occupied = rooms.stream().map(room -> new Room(room.id(), room.branchId(), room.roomTypeId(),
                 room.number(), "OCCUPIED", room.cleaning(), true, false, true,room.floor(),room.viewDirection())).toList();
         return new CheckInResultDTO(id, "CHECKED_IN", occupied.stream().map(RoomResponseDTO::from).toList(), now);

@@ -55,6 +55,7 @@ public interface StayRepository {
     void assign(long detailId, Room room, Instant now);
     void markCheckedIn(long reservationId, Instant now);
     void audit(long actorId, long reservationId, String action, String data);
+    void audit(long actorId, long reservationId, String action, String beforeData, String afterData);
     boolean recordPayment(long reservationId, BigDecimal amount, String method, String key, long actorId, Instant now);
     Invoice closeInvoice(Reservation reservation, Bill bill, String number, Instant now);
     void release(long reservationId, Instant now);
