@@ -1,6 +1,7 @@
 package com.Hotel.Module_HoTro.repository;
 
 import com.Hotel.Module_HoTro.entity.SupportRequest;
+import com.Hotel.Module_HoTro.entity.SupportReply;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,6 +15,8 @@ public interface SupportRepository {
     SupportRequest lockRequest(long id,Long customer,Long branch);
     java.time.Instant now();
     SupportRequest transition(SupportRequest before,String status,java.time.Instant resolvedAt,long actor,String reason,String ip);
+    SupportReply recordReply(SupportRequest before,long actor,String message,String ip);
+    List<SupportReply> replies(long requestId,Long customer,Long branch);
     record Event(long eventId,long requestId,String action,String status,String reason,java.time.Instant recordedAt){}
     List<Event> events(long branch,long afterEventId,int limit);
 }

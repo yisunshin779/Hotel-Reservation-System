@@ -2,6 +2,7 @@ package com.Hotel.Module_HoTro.service;
 
 import com.Hotel.Module_HoTro.entity.SupportRequest;
 import com.Hotel.Module_HoTro.entity.SupportRequest.SupportException;
+import com.Hotel.Module_HoTro.entity.SupportReply;
 import com.Hotel.Module_HoTro.repository.SupportRepository;
 import com.Hotel.Module_DatPhong.repository.CancellationRepository;
 import com.Hotel.Module_TaiKhoan.repository.ManagementIdentityRepository;
@@ -45,6 +46,19 @@ public class SupportService {
         if("RESOLVED".equals(request.status()))return request; // A retry must not restart the customer's seven-day window.
         if(!Set.of("NEW","PROCESSING","REOPENED").contains(request.status()))throw new SupportException(409,"INVALID_SUPPORT_STATE","This request cannot be resolved.",Map.of(),null);
         return repository.transition(request,"RESOLVED",repository.now(),actor.id(),null,ip);
+    }
+    public SupportReply reply(String email,Session session,long id,SupportReply.Draft input,String ip){
+        var actor=receptionist(email,session);var request=repository.lockRequest(id,null,actor.branchId());
+        if(input==null)throw new SupportException(400,"INVALID_SUPPORT_REPLY","Reply data is required.",Map.of(),null);
+        if(!Set.of("NEW","PROCESSING","REOPENED").contains(request.status()))
+            throw new SupportException(409,"INVALID_SUPPORT_STATE","This request cannot receive a reply.",Map.of(),null);
+        return repository.recordReply(request,actor.id(),input.normalized(),ip);
+    }
+    public List<SupportReply> customerReplies(Session session,long id){
+        long customer=customer(session);return repository.replies(id,customer,null);
+    }
+    public List<SupportReply> receptionReplies(String email,Session session,long id){
+        var actor=receptionist(email,session);return repository.replies(id,null,actor.branchId());
     }
     public SupportRequest reopen(Session session,long id,String reason,String ip){
         long customer=customer(session);var request=repository.lockRequest(id,customer,null);

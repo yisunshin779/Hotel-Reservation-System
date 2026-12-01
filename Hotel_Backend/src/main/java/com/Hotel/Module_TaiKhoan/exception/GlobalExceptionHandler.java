@@ -10,7 +10,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(basePackages = {"com.Hotel.Module_TaiKhoan", "com.Hotel.Module_DatPhong", "com.Hotel.Module_ChiNhanh", "com.Hotel.Module_DichVu", "com.Hotel.Module_NhatKy", "com.Hotel.Module_KhuyenMai", "com.Hotel.Module_GiaPhong", "com.Hotel.Module_BaoTri", "com.Hotel.Module_HoTro", "com.Hotel.Module_Phong"})
+@RestControllerAdvice(basePackages = {"com.Hotel.Module_TaiKhoan", "com.Hotel.Module_DatPhong", "com.Hotel.Module_ChiNhanh", "com.Hotel.Module_DichVu", "com.Hotel.Module_NhatKy", "com.Hotel.Module_KhuyenMai", "com.Hotel.Module_GiaPhong", "com.Hotel.Module_BaoTri", "com.Hotel.Module_HoTro", "com.Hotel.Module_DanhGia", "com.Hotel.Module_Phong"})
 public class GlobalExceptionHandler {
     @ExceptionHandler(com.Hotel.Module_TaiKhoan.entity.StaffAccountException.class)
     public ResponseEntity<?> staffAccount(com.Hotel.Module_TaiKhoan.entity.StaffAccountException ex){
@@ -18,6 +18,8 @@ public class GlobalExceptionHandler {
     }
     @ExceptionHandler(com.Hotel.Module_HoTro.entity.SupportRequest.SupportException.class)
     public ResponseEntity<?> support(com.Hotel.Module_HoTro.entity.SupportRequest.SupportException ex){var body=new java.util.LinkedHashMap<String,Object>();body.put("code",ex.code());body.put("message",ex.getMessage());body.put("errors",ex.errors());if(ex.existingRequestId()!=null)body.put("existingRequestId",ex.existingRequestId());return ResponseEntity.status(ex.status()).body(body);}
+    @ExceptionHandler(com.Hotel.Module_DanhGia.entity.ReviewException.class)
+    public ResponseEntity<?> review(com.Hotel.Module_DanhGia.entity.ReviewException ex){return ResponseEntity.status(ex.status()).body(Map.of("code",ex.code(),"message",ex.getMessage()));}
     @ExceptionHandler(com.Hotel.Module_BaoTri.entity.MaintenanceException.class)
     public ResponseEntity<?> maintenance(com.Hotel.Module_BaoTri.entity.MaintenanceException ex){var body=new java.util.LinkedHashMap<String,Object>();body.put("status","error");body.put("code",ex.code());body.put("message",ex.getMessage());body.putAll(ex.details());return ResponseEntity.status(ex.status()).body(body);}
     @ExceptionHandler(com.Hotel.Module_GiaPhong.entity.PriceManagementException.class)
