@@ -96,6 +96,8 @@ public class CheckInService {
         types.addAll(roomIds.stream().map(repo::roomType).toList());
         repo.lockTypes(types); // Same advisory locks as booking / maintenance, in ascending order.
         var rooms = roomIds.stream().sorted().map(roomId -> repo.lockRoom(roomId, r)).toList();
+        if(rooms.stream().anyMatch(room->!types.contains(room.roomTypeId())))
+            throw StayException.conflict("ROOM_METADATA_CHANGED","Room type changed while selecting rooms; reload and retry.");
         var mapped=new HashMap<Long,ReservationDetail>();
         for(var room:rooms) {
             long detailId=selections==null?details.stream().filter(d->d.roomTypeId()==room.roomTypeId()).mapToLong(ReservationDetail::id).findFirst().orElse(-1):

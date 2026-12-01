@@ -17,8 +17,13 @@ public class ReservationAdminController {
     private final com.Hotel.Module_DatPhong.service.ReservationCancellationService cancellations;
     private final com.Hotel.Module_Payment.service.PaymentService payments;
     private final com.Hotel.Module_DatPhong.service.ReservationCommandService commands;
+    private final com.Hotel.Module_DatPhong.service.NoShowService noShows;
+    private final com.Hotel.Module_CheckInCheckOut.service.ReceptionistContext receptionistContext;
     public ReservationAdminController(ReservationQueryService service,com.Hotel.Module_DatPhong.service.ReservationCancellationService cancellations,
-        com.Hotel.Module_Payment.service.PaymentService payments,com.Hotel.Module_DatPhong.service.ReservationCommandService commands){this.service=service;this.cancellations=cancellations;this.payments=payments;this.commands=commands;}
+        com.Hotel.Module_Payment.service.PaymentService payments,com.Hotel.Module_DatPhong.service.ReservationCommandService commands,
+        com.Hotel.Module_DatPhong.service.NoShowService noShows,com.Hotel.Module_CheckInCheckOut.service.ReceptionistContext receptionistContext){
+        this.service=service;this.cancellations=cancellations;this.payments=payments;this.commands=commands;this.noShows=noShows;this.receptionistContext=receptionistContext;
+    }
     private Session session(Authentication a){return a.getDetails() instanceof Session s?s:null;}
     @GetMapping public StaffReservationView.Page search(Authentication a,@RequestParam(required=false) Long branchId,
         @RequestParam(required=false) String code,@RequestParam(required=false) String name,@RequestParam(required=false) String phone,
@@ -55,6 +60,12 @@ public class ReservationAdminController {
     public com.Hotel.Module_Payment.service.PaymentService.CollectedPayment collect(Authentication a,@PathVariable String code,@RequestBody Collection body,
         jakarta.servlet.http.HttpServletRequest http){
         return payments.recordCollectedPayment(code,body.amount(),body.method(),body.businessKey(),body.received(),body.independentObligation(),a.getName(),session(a),http.getRemoteAddr());
+    }
+    public record RestoreNoShow(String reason){}
+    @PostMapping("/{code}/no-show/restore")
+    public com.Hotel.Module_DatPhong.entity.NoShowRestoration restoreNoShow(@PathVariable String code,@RequestBody RestoreNoShow body,
+        jakarta.servlet.http.HttpServletRequest http){
+        return noShows.restore(code,body==null?null:body.reason(),receptionistContext.current(http));
     }
     @ExceptionHandler(com.Hotel.Module_Payment.entity.PaymentException.class)
     public org.springframework.http.ResponseEntity<?> paymentError(com.Hotel.Module_Payment.entity.PaymentException ex){return org.springframework.http.ResponseEntity.status(ex.status()).body(java.util.Map.of("code",ex.code(),"message",ex.getMessage()));}

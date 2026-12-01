@@ -11,8 +11,8 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class JdbcRoomCatalogueRepository implements RoomCatalogueRepository {
-    private final JdbcTemplate jdbc;private final NamedParameterJdbcTemplate named;
-    public JdbcRoomCatalogueRepository(JdbcTemplate jdbc){this.jdbc=jdbc;this.named=new NamedParameterJdbcTemplate(jdbc);}
+    private final JdbcTemplate jdbc;private final NamedParameterJdbcTemplate named;private final com.fasterxml.jackson.databind.ObjectMapper json;
+    public JdbcRoomCatalogueRepository(JdbcTemplate jdbc,com.fasterxml.jackson.databind.ObjectMapper json){this.jdbc=jdbc;this.named=new NamedParameterJdbcTemplate(jdbc);this.json=json;}
     private static String table(Kind kind){return kind==Kind.ROOM?"rooms":"room_types";}
     private static String fields(Kind kind){return "SELECT t.id,t.branch_id,"+(kind==Kind.ROOM?"t.room_type_id,t.room_number":"t.id AS room_type_id,t.name AS room_number")+",t.active,t.version,(clock_timestamp() AT TIME ZONE b.timezone)::date AS today FROM hotel."+table(kind)+" t JOIN hotel.branches b ON b.id=t.branch_id WHERE t.deleted_at IS NULL AND b.deleted_at IS NULL";}
     private org.springframework.jdbc.core.RowMapper<Target> mapper(Kind kind){return (rs,row)->new Target(kind,rs.getLong("id"),rs.getLong("branch_id"),rs.getLong("room_type_id"),rs.getString("room_number"),rs.getBoolean("active"),rs.getDate("today").toLocalDate(),rs.getLong("version"));}
@@ -76,7 +76,7 @@ public class JdbcRoomCatalogueRepository implements RoomCatalogueRepository {
         AND r.guest_count>(SELECT sum(d.quantity::bigint*CASE WHEN d.room_type_id=? THEN ? ELSE t.capacity END)
           FROM hotel.reservation_details d JOIN hotel.room_types t ON t.id=d.room_type_id WHERE d.reservation_id=r.id) ORDER BY r.id
         """,booking,today,type,type,capacity);}
-    private String images(TypeDraft draft){try{return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(draft.images());}catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new java.io.UncheckedIOException(e);}}
+    private String images(TypeDraft draft){try{return json.writeValueAsString(draft.images());}catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new java.io.UncheckedIOException(e);}}
     public long saveType(long branch,Long id,TypeDraft d){
         if(id==null)return jdbc.queryForObject("INSERT INTO hotel.room_types(branch_id,name,description,capacity,base_price,area_m2,bed_type,amenities,view_description,images) VALUES(?,?,?,?,?,?,?,?,?,ARRAY(SELECT jsonb_array_elements_text(?::jsonb))) RETURNING id",Long.class,branch,d.name(),d.description(),d.capacity(),d.basePrice(),d.areaM2(),d.bedType(),d.amenities(),d.viewDescription(),images(d));
         jdbc.update("UPDATE hotel.room_types SET name=?,description=?,capacity=?,base_price=?,area_m2=?,bed_type=?,amenities=?,view_description=?,images=ARRAY(SELECT jsonb_array_elements_text(?::jsonb)),version=version+1 WHERE id=?",d.name(),d.description(),d.capacity(),d.basePrice(),d.areaM2(),d.bedType(),d.amenities(),d.viewDescription(),images(d),id);return id;

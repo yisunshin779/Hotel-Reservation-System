@@ -19,14 +19,14 @@ public final class RoomDrafts {
         if(bed!=null&&bed.length()>80)errors.put("bedType","Bed type is at most 80 characters.");
         List<String> images=input.images()==null?List.of():input.images();
         for(int i=0;i<images.size();i++)if(clean(images.get(i))==null)errors.put("images["+i+"]","Image reference must not be empty.");
-        reject(errors);return new TypeDraft(name,clean(input.description()),input.capacity(),input.basePrice(),input.areaM2(),bed,clean(input.amenities()),clean(input.viewDescription()),images.stream().map(String::strip).toList(),input.expectedVersion());
+        reject(errors);return new TypeDraft(name,clean(input.description()),input.capacity(),input.basePrice().setScale(2),input.areaM2()==null?null:input.areaM2().setScale(2),bed,clean(input.amenities()),clean(input.viewDescription()),images.stream().map(String::strip).toList(),input.expectedVersion());
     }
     public static RoomDraft room(RoomDraft input){
         var errors=new LinkedHashMap<String,String>();if(input==null)throw new RoomCatalogueException(400,"INVALID_ROOM","Room data is required.",Map.of());
         String number=clean(input.roomNumber()),view=clean(input.viewDirection());
         if(number==null||number.length()>20)errors.put("roomNumber","Room number is required, at most 20 characters.");
         if(input.floor()==null)errors.put("floor","Floor is required.");
-        if(input.roomTypeId()<=0||input.roomTypeId()>Integer.MAX_VALUE)errors.put("roomTypeId","A valid room type is required.");
+        if(input.roomTypeId()<=0)errors.put("roomTypeId","A valid room type is required.");
         if(view!=null&&view.length()>80)errors.put("viewDirection","View direction is at most 80 characters.");
         reject(errors);return new RoomDraft(number,input.floor(),input.roomTypeId(),view,input.expectedVersion());
     }

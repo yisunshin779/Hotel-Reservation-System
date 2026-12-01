@@ -66,4 +66,38 @@ public class JdbcNoShowRepository implements NoShowRepository {
                     """,refund.id(),reservation,refund.amount(),refund.method(),refund.status());
         }
     }
+    public RestoreCandidate lockForRestore(String code,long branchId){
+        return jdbc.query("""
+                SELECT r.id,r.code,r.branch_id,r.status,r.check_out,r.version,
+                    (clock_timestamp() AT TIME ZONE b.timezone)::date AS today,
+                    o.reservation_id IS NOT NULL AS has_outcome,o.fee,o.retained,o.refund_total
+                FROM hotel.reservations r JOIN hotel.branches b ON b.id=r.branch_id
+                LEFT JOIN hotel.no_show_outcomes o ON o.reservation_id=r.id
+                WHERE r.code=? AND r.branch_id=? FOR UPDATE OF r
+                """,(rs,row)->new RestoreCandidate(rs.getLong("id"),rs.getString("code"),rs.getLong("branch_id"),rs.getString("status"),
+                    rs.getDate("today").toLocalDate(),rs.getDate("check_out").toLocalDate(),rs.getLong("version"),rs.getBoolean("has_outcome"),
+                    rs.getBigDecimal("fee"),rs.getBigDecimal("retained"),rs.getBigDecimal("refund_total")),code,branchId)
+            .stream().findFirst().orElseThrow(()->new com.Hotel.Module_DatPhong.entity.BookingReadException(404,"RESERVATION_NOT_FOUND","Không tìm thấy đơn đặt phòng."));
+    }
+    public List<Long> roomTypes(long reservation){return jdbc.queryForList("SELECT DISTINCT room_type_id FROM hotel.reservation_details WHERE reservation_id=? ORDER BY room_type_id",Long.class,reservation);}
+    public void lockTypes(List<Long> types){types.stream().distinct().sorted().forEach(id->jdbc.query("SELECT pg_advisory_xact_lock(7101,?::integer)",rs->{},id));}
+    public java.time.LocalDate today(long branch){return jdbc.queryForObject("SELECT (clock_timestamp() AT TIME ZONE timezone)::date FROM hotel.branches WHERE id=?",java.sql.Date.class,branch).toLocalDate();}
+    public List<InventoryNight> remainingNights(long reservation,java.time.LocalDate today){return jdbc.query("""
+            SELECT n.room_type_id,n.stay_date,sum(n.quantity)::integer AS quantity
+            FROM hotel.reservation_nights n JOIN hotel.reservation_details d ON d.id=n.reservation_detail_id
+            WHERE d.reservation_id=? AND n.stay_date>=? GROUP BY n.room_type_id,n.stay_date ORDER BY n.room_type_id,n.stay_date
+            """,(rs,row)->new InventoryNight(rs.getLong("room_type_id"),rs.getDate("stay_date").toLocalDate(),rs.getInt("quantity")),reservation,today);}
+    public boolean roomTypeActive(long roomType){return Boolean.TRUE.equals(jdbc.queryForObject("SELECT active AND deleted_at IS NULL FROM hotel.room_types WHERE id=?",Boolean.class,roomType));}
+    public int available(long roomType,java.time.LocalDate date){return jdbc.queryForObject("SELECT hotel.available_count(?,?)",Integer.class,roomType,date);}
+    public com.Hotel.Module_DatPhong.entity.NoShowRestoration restore(RestoreCandidate candidate,long actor,String reason){
+        long version=jdbc.queryForObject("UPDATE hotel.reservations SET status='CONFIRMED',version=version+1,updated_at=clock_timestamp() WHERE id=? AND status='NO_SHOW' RETURNING version",Long.class,candidate.id());
+        jdbc.update("""
+                INSERT INTO hotel.audit_logs(actor_id,action,entity_name,entity_id,before_data,after_data,ip)
+                VALUES(?,'RESERVATION_NO_SHOW_RESTORED','reservations',?,jsonb_build_object('status','NO_SHOW','version',?::bigint),
+                    jsonb_build_object('status','CONFIRMED','version',?::bigint,'reason',?::text,'noShowFee',?::numeric,
+                        'retained',?::numeric,'refundTotal',?::numeric),?::inet)
+                """,actor,candidate.id(),candidate.version(),version,reason,candidate.fee(),candidate.retained(),candidate.refundTotal(),
+                com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
+        return new com.Hotel.Module_DatPhong.entity.NoShowRestoration(candidate.code(),"CONFIRMED",version);
+    }
 }

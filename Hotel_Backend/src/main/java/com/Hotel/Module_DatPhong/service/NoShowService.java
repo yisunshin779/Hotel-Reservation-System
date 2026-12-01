@@ -2,6 +2,8 @@ package com.Hotel.Module_DatPhong.service;
 
 import com.Hotel.Module_DatPhong.entity.BookingReadException;
 import com.Hotel.Module_DatPhong.repository.*;
+import com.Hotel.Module_CheckInCheckOut.entity.Receptionist;
+import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,5 +34,27 @@ public class NoShowService {
                         +"\nTiền đã giữ lại từ khoản thực thu: "+retained+"\nTổng được hoàn: "+refundTotal
                         +"\nNếu chưa có khoản thực thu, phí chỉ được ghi nhận; hệ thống không tự thu tiền. Hoàn CASH chờ lễ tân thực trả; MOCK chỉ là mô phỏng.");
         return true;
+    }
+    @Transactional
+    public com.Hotel.Module_DatPhong.entity.NoShowRestoration restore(String code,String reason,Receptionist actor){
+        if(code==null||code.isBlank())throw new IllegalArgumentException("Mã đơn là bắt buộc.");
+        String why=reason==null?null:reason.strip();
+        if(why==null||why.isBlank())throw new IllegalArgumentException("Lý do khôi phục là bắt buộc.");
+        var candidate=repository.lockForRestore(code,actor.branchId());
+        actor.authorize(candidate.branchId());
+        if(!"NO_SHOW".equals(candidate.status()))throw new BookingReadException(409,"INVALID_RESERVATION_STATE","Chỉ khôi phục được đơn đang ở trạng thái no-show.");
+        if(!candidate.hasOutcome())throw new BookingReadException(409,"NO_SHOW_OUTCOME_MISSING","Thiếu kết quả no-show; cần đối soát trước khi khôi phục.");
+        var types=repository.roomTypes(candidate.id());
+        if(types.isEmpty())throw new BookingReadException(409,"NO_SHOW_INVENTORY_MISSING","Đơn không có dòng phòng để khôi phục.");
+        repository.lockTypes(types);
+        var today=repository.today(candidate.branchId());
+        if(!candidate.checkout().isAfter(today))throw new BookingReadException(409,"NO_SHOW_STAY_ENDED","Kỳ ở đã kết thúc; không thể khôi phục tồn.");
+        for(long type:types)if(!repository.roomTypeActive(type))
+            throw new BookingReadException(409,"ROOM_TYPE_INACTIVE","Loại phòng đã ngừng hoạt động; không thể khôi phục đơn.");
+        var nights=repository.remainingNights(candidate.id(),today);
+        if(nights.isEmpty())throw new BookingReadException(409,"NO_SHOW_INVENTORY_MISSING","Không còn đêm lưu trú hiệu lực để khôi phục.");
+        for(var night:nights)if(repository.available(night.roomTypeId(),night.date())<night.quantity())
+            throw new BookingReadException(409,"NO_SHOW_INVENTORY_UNAVAILABLE","Không còn đủ phòng cho toàn bộ các đêm còn hiệu lực; hãy tạo đơn walk-in theo UC14.");
+        return repository.restore(candidate,actor.id(),why);
     }
 }
