@@ -45,6 +45,9 @@ public class ReservationQueryService {
         if(!result.readOnly())actions.add("EDIT_NOTES");
         if(Set.of("PENDING_PAYMENT","CONFIRMED").contains(d.reservation().status())
                 &&(d.reservation().paidAmount().signum()==0||(!d.rooms().isEmpty()&&d.rooms().stream().allMatch(r->r.cancellationPolicy()!=null))))actions.add("CANCEL");
+        if(("CONFIRMED".equals(d.reservation().status())
+                ||("PENDING_PAYMENT".equals(d.reservation().status())&&d.reservation().holdExpiresAt()!=null
+                    &&d.reservation().holdExpiresAt().isAfter(repository.now())))&&d.assignments().isEmpty())actions.add("CHANGE");
         var collection=collection(d);
         if(collection!=null)actions.add("RECORD_PAYMENT");
         var operator=identities.requireReservationOperator(email,session==null?null:session.accountId(),session==null?null:session.version());

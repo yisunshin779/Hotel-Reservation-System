@@ -33,6 +33,7 @@ public class StaySecurityConfig {
                     .requestMatchers(org.springframework.http.HttpMethod.PATCH,"/api/v1/reception/reservations/*/notes").hasAnyRole("ADMIN","RECEPTIONIST")
                     .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/reception/reservations/*/payments").hasAnyRole("ADMIN","RECEPTIONIST")
                     .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/reception/reservations/*/cancellation-preview","/api/v1/reception/reservations/*/cancel").hasAnyRole("ADMIN","RECEPTIONIST")
+                    .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/reception/reservations/*/change-preview","/api/v1/reception/reservations/*/change").hasAnyRole("ADMIN","RECEPTIONIST")
                     .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/reception/reservations","/api/v1/reception/reservations/*").hasAnyRole("ADMIN","RECEPTIONIST")
                     .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/housekeeping/rooms","/api/v1/housekeeping/rooms/**").hasAnyRole("HOUSEKEEPING","RECEPTIONIST")
                     .requestMatchers("/api/v1/housekeeping/rooms/**").hasRole("HOUSEKEEPING")

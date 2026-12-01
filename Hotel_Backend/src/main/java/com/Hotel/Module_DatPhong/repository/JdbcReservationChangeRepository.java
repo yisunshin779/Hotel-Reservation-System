@@ -19,6 +19,17 @@ public class JdbcReservationChangeRepository implements ReservationChangeReposit
     public Context owned(long customer,String code,boolean lock) {
         if(lock && jdbc.query("SELECT id FROM hotel.reservations WHERE customer_id=? AND code=? FOR UPDATE",
                 (rs,row)->rs.getLong(1),customer,code).isEmpty())throw missing();
+        return readContext(customer,code);
+    }
+    public Context scoped(Long branch,String code,boolean lock) {
+        var params=new ArrayList<Object>();params.add(code);
+        String scope="";
+        if(branch!=null){scope=" AND branch_id=?";params.add(branch);}
+        long customer=jdbc.query("SELECT customer_id FROM hotel.reservations WHERE code=?"+scope+(lock?" FOR UPDATE":""),
+                (rs,row)->rs.getLong(1),params.toArray()).stream().findFirst().orElseThrow(this::missing);
+        return readContext(customer,code);
+    }
+    private Context readContext(long customer,String code) {
         return jdbc.query("""
                 SELECT r.*, (clock_timestamp() AT TIME ZONE b.timezone)::date AS today,
                     coalesce((SELECT sum(amount) FROM hotel.payments WHERE reservation_id=r.id AND status='PAID'),0) AS paid,
@@ -86,7 +97,7 @@ public class JdbcReservationChangeRepository implements ReservationChangeReposit
         return rooms;
     }
     public ReservationChange.Result apply(Context context,ReservationChange.Quote quote,UUID request,String hash,long actor,
-            String status) {
+            String status,String auditAction,String ip) {
         if(jdbc.queryForObject("SELECT count(*) FROM hotel.room_assignments a JOIN hotel.reservation_details d ON d.id=a.reservation_detail_id WHERE d.reservation_id=?",Long.class,context.id())>0)
             throw new BookingReadException(409,"ROOM_ALREADY_ASSIGNED","Đơn đã có lịch sử gán phòng; cần xử lý tại quầy.");
         String before=jdbc.queryForObject("""
@@ -135,8 +146,8 @@ public class JdbcReservationChangeRepository implements ReservationChangeReposit
                 """,change,context.id(),request,hash,before,json(result),actor);
         jdbc.update("""
                 INSERT INTO hotel.audit_logs(actor_id,action,entity_name,entity_id,before_data,after_data,ip)
-                VALUES(?,'CUSTOMER_RESERVATION_CHANGED','reservations',?,?::jsonb,?::jsonb,?::inet)
-                """,actor,context.id(),before,json(result),com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
+                VALUES(?,?, 'reservations', ?,?::jsonb,?::jsonb,?::inet)
+                """,actor,auditAction,context.id(),before,json(result),ip);
         return result;
     }
     public void linkRefunds(long change,List<ReservationCancellation.Refund> refunds) {

@@ -17,12 +17,14 @@ public class ReservationAdminController {
     private final com.Hotel.Module_DatPhong.service.ReservationCancellationService cancellations;
     private final com.Hotel.Module_Payment.service.PaymentService payments;
     private final com.Hotel.Module_DatPhong.service.ReservationCommandService commands;
+    private final com.Hotel.Module_DatPhong.service.ReservationChangeService changes;
     private final com.Hotel.Module_DatPhong.service.NoShowService noShows;
     private final com.Hotel.Module_CheckInCheckOut.service.ReceptionistContext receptionistContext;
     public ReservationAdminController(ReservationQueryService service,com.Hotel.Module_DatPhong.service.ReservationCancellationService cancellations,
         com.Hotel.Module_Payment.service.PaymentService payments,com.Hotel.Module_DatPhong.service.ReservationCommandService commands,
-        com.Hotel.Module_DatPhong.service.NoShowService noShows,com.Hotel.Module_CheckInCheckOut.service.ReceptionistContext receptionistContext){
-        this.service=service;this.cancellations=cancellations;this.payments=payments;this.commands=commands;this.noShows=noShows;this.receptionistContext=receptionistContext;
+        com.Hotel.Module_DatPhong.service.ReservationChangeService changes,com.Hotel.Module_DatPhong.service.NoShowService noShows,
+        com.Hotel.Module_CheckInCheckOut.service.ReceptionistContext receptionistContext){
+        this.service=service;this.cancellations=cancellations;this.payments=payments;this.commands=commands;this.changes=changes;this.noShows=noShows;this.receptionistContext=receptionistContext;
     }
     private Session session(Authentication a){return a.getDetails() instanceof Session s?s:null;}
     @GetMapping public StaffReservationView.Page search(Authentication a,@RequestParam(required=false) Long branchId,
@@ -60,6 +62,18 @@ public class ReservationAdminController {
     public com.Hotel.Module_Payment.service.PaymentService.CollectedPayment collect(Authentication a,@PathVariable String code,@RequestBody Collection body,
         jakarta.servlet.http.HttpServletRequest http){
         return payments.recordCollectedPayment(code,body.amount(),body.method(),body.businessKey(),body.received(),body.independentObligation(),a.getName(),session(a),http.getRemoteAddr());
+    }
+    public record ChangeConfirmation(com.Hotel.Module_DatPhong.entity.ReservationChange.Target target,Long expectedVersion,String quoteToken){}
+    @PostMapping("/{code}/change-preview")
+    public com.Hotel.Module_DatPhong.entity.ReservationChange.Quote changePreview(Authentication a,@PathVariable String code,
+        @RequestBody com.Hotel.Module_DatPhong.entity.ReservationChange.Target target){
+        return changes.previewByStaff(a.getName(),session(a),code,target);
+    }
+    @PostMapping("/{code}/change")
+    public com.Hotel.Module_DatPhong.entity.ReservationChange.Result change(Authentication a,@PathVariable String code,
+        @RequestHeader("Idempotency-Key") java.util.UUID key,@RequestBody ChangeConfirmation body,jakarta.servlet.http.HttpServletRequest http){
+        return changes.confirmByStaff(a.getName(),session(a),code,key,body==null?null:body.target(),body==null?null:body.expectedVersion(),
+            body==null?null:body.quoteToken(),http.getRemoteAddr());
     }
     public record RestoreNoShow(String reason){}
     @PostMapping("/{code}/no-show/restore")

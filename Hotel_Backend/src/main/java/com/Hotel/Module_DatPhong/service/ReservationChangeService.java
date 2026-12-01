@@ -20,9 +20,11 @@ public class ReservationChangeService {
     private final StayLengthPolicy length;
     private final ReservationRefundService refunds;
     private final ObjectMapper json;
+    private final com.Hotel.Module_TaiKhoan.repository.ManagementIdentityRepository identities;
     public ReservationChangeService(ReservationChangeRepository changes,CancellationRepository operations,GuestReservationRepository guests,
-            StayLengthPolicy length,ReservationRefundService refunds,ObjectMapper json) {
-        this.changes=changes;this.operations=operations;this.guests=guests;this.length=length;this.refunds=refunds;this.json=json;
+            StayLengthPolicy length,ReservationRefundService refunds,ObjectMapper json,
+            com.Hotel.Module_TaiKhoan.repository.ManagementIdentityRepository identities) {
+        this.changes=changes;this.operations=operations;this.guests=guests;this.length=length;this.refunds=refunds;this.json=json;this.identities=identities;
     }
     private ReservationChange.Target normalize(ReservationChange.Target target) {
         if(target==null || target.checkIn()==null || target.checkOut()==null || !target.checkIn().isBefore(target.checkOut())
@@ -87,19 +89,60 @@ public class ReservationChangeService {
         eligible(context,target);
         var quote=quote(context,target);
         if(!quote.quoteToken().equals(quoteToken))throw changed();
-        var allocations=refunds.plan(context.id(),quote.refundNew());
         String status="PENDING_PAYMENT".equals(context.status()) && quote.total().signum()==0?"CONFIRMED":context.status();
         long actor=operations.customerActor(customer);
-        var base=changes.apply(context,quote,key,requestHash,actor,status);
+        return complete(context,quote,key,requestHash,actor,status,"CUSTOMER_RESERVATION_CHANGED",
+                com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
+    }
+    private ReservationChange.Result complete(ReservationChangeRepository.Context context,ReservationChange.Quote quote,
+            UUID key,String requestHash,long actor,String status,String auditAction,String ip) {
+        var allocations=refunds.plan(context.id(),quote.refundNew());
+        var base=changes.apply(context,quote,key,requestHash,actor,status,auditAction,ip);
         var refundRows=refunds.initiate(context.id(),"CHANGE:"+context.id()+":"+key,"Hoàn chênh lệch đổi đơn",allocations,actor);
         changes.linkRefunds(base.changeId(),refundRows);
         var result=new ReservationChange.Result(base.changeId(),base.code(),base.version(),base.status(),base.holdExpiresAt(),base.quote(),refundRows);
-        operations.notice(context.id(),"CHANGE:"+result.changeId(),"Đã thay đổi đặt phòng "+code,
-                "Đơn "+code+" đã được thay đổi.\nNhận phòng: "+target.checkIn()+"\nTrả phòng: "+target.checkOut()
+        operations.notice(context.id(),"CHANGE:"+result.changeId(),"Đã thay đổi đặt phòng "+quote.code(),
+                "Đơn "+quote.code()+" đã được thay đổi.\nNhận phòng: "+quote.target().checkIn()+"\nTrả phòng: "+quote.target().checkOut()
                         +"\nTiền phòng: "+quote.subtotal()+"\nGiảm giá giữ theo mức đã chốt: "+quote.discount()+"\nTổng mới: "+quote.total()
                         +"\nSố còn phải thanh toán (đã trừ các khoản dành hoàn): "+quote.balanceDue()+"\nHoàn chênh lệch mới: "+quote.refundNew()
                         +"\nCác khoản CASH hoàn chênh lệch chờ lễ tân thực trả; phương thức MOCK chỉ hoàn giả lập.");
         return result;
+    }
+    private com.Hotel.Module_TaiKhoan.repository.ManagementIdentityRepository.Operator staff(String email,JwtTokenProvider.Session session){
+        return identities.requireReservationOperator(email,session==null?null:session.accountId(),session==null?null:session.version());
+    }
+    private Long branch(com.Hotel.Module_TaiKhoan.repository.ManagementIdentityRepository.Operator actor){
+        return "ADMIN".equals(actor.role())?null:actor.branchId();
+    }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public ReservationChange.Quote previewByStaff(String email,JwtTokenProvider.Session session,String code,ReservationChange.Target input){
+        var actor=staff(email,session);var target=normalize(input);
+        var context=changes.scoped(branch(actor),code,false);eligible(context,target);
+        return quote(context,target);
+    }
+    @Transactional
+    public ReservationChange.Result confirmByStaff(String email,JwtTokenProvider.Session session,String code,UUID key,
+            ReservationChange.Target input,Long version,String quoteToken,String ip){
+        var target=normalize(input);
+        if(key==null||version==null||version<0||quoteToken==null||!quoteToken.matches("[0-9a-f]{64}"))
+            throw new IllegalArgumentException("Cần khóa yêu cầu, phiên bản đơn và mã báo giá đã xem.");
+        var actor=staff(email,session);Long branch=branch(actor);
+        var context=changes.scoped(branch,code,true);
+        String requestHash=hash(List.of(target,version,quoteToken));
+        var replay=changes.replay(context.id(),key);
+        if(replay.isPresent()){
+            if(!replay.get().requestHash().equals(requestHash))throw new BookingReadException(409,"CHANGE_REQUEST_CONFLICT","Khóa đã dùng cho yêu cầu thay đổi khác.");
+            return replay.get().result();
+        }
+        eligible(context,target);
+        if(context.version()!=version)throw changed();
+        changes.lockTypes(context.id(),target.items());
+        context=changes.scoped(branch,code,false);
+        eligible(context,target);
+        var quote=quote(context,target);
+        if(!quote.quoteToken().equals(quoteToken))throw changed();
+        String status="PENDING_PAYMENT".equals(context.status())&&quote.total().signum()==0?"CONFIRMED":context.status();
+        return complete(context,quote,key,requestHash,actor.id(),status,"STAFF_RESERVATION_CHANGED",ip);
     }
     private BookingReadException changed(){return new BookingReadException(409,"CHANGE_QUOTE_CHANGED","Đơn hoặc báo giá đã thay đổi; vui lòng xem lại trước khi xác nhận.");}
 }
