@@ -181,6 +181,8 @@ public class SchemaCompatibilityCheck implements SmartInitializingSingleton {
                     || !schema.hasFunction("snapshot_cancellation_policy()")) {
                 problems.add("Canonical reservation details need Flyway V16__cancellation_policy_snapshot.sql");
             }
+            if(schema.hasTable("room_types")&&!schema.hasTrigger("room_types","default_room_cancellation_policy"))
+                problems.add("Canonical cancellation defaults need Flyway V36__cancellation_policy_defaults.sql");
             if (schema.hasTable("room_types") && (!schema.hasColumn("room_types", "view_description")
                     || !schema.hasColumn("room_types", "images"))) {
                 problems.add("Canonical room search needs Flyway V15__room_description.sql");
