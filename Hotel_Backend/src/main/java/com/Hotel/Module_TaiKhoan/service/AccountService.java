@@ -134,8 +134,11 @@ public class AccountService {
                 if(requestedBranch!=null)throw new AccountConflictException("ADMIN_BRANCH_NOT_ALLOWED","Chain Admin accounts cannot be assigned to a branch.");
                 desiredBranch=null;
             }else{
-                desiredBranch=requestedBranch!=null?requestedBranch:
-                        (List.of("RECEPTIONIST","HOUSEKEEPING").contains(currentBusinessRole)?currentBranch:null);
+                if(target.getVaiTro().equals(newRole)&&currentBusinessRole.equals(desiredBusinessRole)&&requestedBranch==null)
+                    return AccountProfileResponseDTO.fromEntity(target);
+                if(requestedBranch==null)
+                    throw new AccountConflictException("ACTIVE_BRANCH_REQUIRED","Select an active branch for every role change to receptionist or housekeeping staff.");
+                desiredBranch=requestedBranch;
                 if(desiredBranch==null || jdbc.query("SELECT id FROM hotel.branches WHERE id=? AND active AND deleted_at IS NULL FOR SHARE",
                         (rs,row)->rs.getLong(1),desiredBranch).isEmpty())
                     throw new AccountConflictException("ACTIVE_BRANCH_REQUIRED","Select an active branch for receptionist or housekeeping staff.");
