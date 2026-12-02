@@ -48,6 +48,7 @@ const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', y
 function maxRangeEnd(from: string) {
   const [year, month, day] = from.split('-').map(Number)
   if (!year || !month || !day) return from
+  if (year >= 9999) return '9999-12-31'
   const lastDay = new Date(Date.UTC(year + 1, month, 0)).getUTCDate()
   return `${year + 1}-${String(month).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`
 }
