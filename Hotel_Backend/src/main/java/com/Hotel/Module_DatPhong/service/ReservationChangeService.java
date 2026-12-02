@@ -114,7 +114,7 @@ public class ReservationChangeService {
     private Long branch(com.Hotel.Module_TaiKhoan.repository.ManagementIdentityRepository.Operator actor){
         return "ADMIN".equals(actor.role())?null:actor.branchId();
     }
-    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    @Transactional(isolation=Isolation.REPEATABLE_READ)
     public ReservationChange.Quote previewByStaff(String email,JwtTokenProvider.Session session,String code,ReservationChange.Target input){
         var actor=staff(email,session);var target=normalize(input);
         var context=changes.scoped(branch(actor),code,false);eligible(context,target);

@@ -258,7 +258,7 @@ class AccountBookingIntegrationTest {
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.code").exists()).andExpect(jsonPath("$.errors.amount").exists());
         mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content(data.deepCopy().put("amount",101).toString()))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.amount").exists());
-        var unsupported=data.deepCopy();((com.fasterxml.jackson.databind.node.ObjectNode)unsupported.get("condition")).put("customerScope","VIP");
+        var unsupported=data.deepCopy();((com.fasterxml.jackson.databind.node.ObjectNode)unsupported.get("condition")).put("customerScope","UNSUPPORTED_AUDIENCE");
         mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content(unsupported.toString()))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors['condition.customerScope']").exists());
         long id=json.readTree(mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content(data.toString()))
@@ -798,7 +798,7 @@ class AccountBookingIntegrationTest {
         jdbc.update("INSERT INTO hotel.reservation_guest_contacts(reservation_id,full_name,email,phone) VALUES(?,'Primary Visitor','visitor@example.test','0900999999')",reservation);
         jdbc.update("INSERT INTO hotel.stay_guests(reservation_id,full_name,identity_document,verified_by,verified_at) VALUES(?,'Verified Visitor','IDENTITY-DETAIL',?,now())",reservation,actor);
         long payment=jdbc.queryForObject("INSERT INTO hotel.payments(reservation_id,amount,method,status,obligation_key,paid_at) VALUES(?,100,'CASH','PAID',?,now()) RETURNING id",Long.class,reservation,UUID.randomUUID().toString());
-        long service=jdbc.queryForObject("INSERT INTO hotel.services(branch_id,category,name,current_price) VALUES(?,'Other','Detail Service',5) RETURNING id",Long.class,f[0]);
+        long service=jdbc.queryForObject("INSERT INTO hotel.services(branch_id,category,name,service_group,current_price) VALUES(?,'Other','Detail Service','OTHER',5) RETURNING id",Long.class,f[0]);
         jdbc.update("INSERT INTO hotel.service_usages(reservation_id,service_id,quantity,unit_price) VALUES(?,?,2,5)",reservation,service);
         jdbc.update("INSERT INTO hotel.room_assignments(reservation_detail_id,room_type_id,room_id) VALUES(?,?,?)",detail,f[1],f[2]);
         jdbc.update("UPDATE hotel.reservations SET status='CONFIRMED',special_requests='Quiet room' WHERE id=?",reservation);
@@ -821,9 +821,71 @@ class AccountBookingIntegrationTest {
     }
 
     @Test
+    void staffGuestContactAndChangeAreScopedVersionedAndAudited() throws Exception {
+        long[] f=stayFixture("Staff contact and change",2),other=stayFixture("Staff contact other branch",1);
+        long actor=fixtureUser("staff-contact@example.test","!",role("RECEPTIONIST"),f[0]);
+        String staff=linkedBearer("staff-contact-login@example.test",actor);
+        String outsider=linkedBearer("staff-contact-outsider-login@example.test",fixtureUser("staff-contact-outsider@example.test","!",role("RECEPTIONIST"),other[0]));
+        registerAndVerify("staff-contact-booker@example.test");String guest=loginBearer("staff-contact-booker@example.test");
+        LocalDate day=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(9);
+        String code=guestHold(guest,f[1],day,day.plusDays(2));long id=jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?",Long.class,code);
+        jdbc.update("UPDATE hotel.reservations SET status='CONFIRMED' WHERE id=?",id);
+        jdbc.update("INSERT INTO hotel.reservation_guest_contacts(reservation_id,full_name,email,phone) VALUES(?,'Original Guest','original@example.test','0900000000')",id);
+        jdbc.update("INSERT INTO hotel.stay_guests(reservation_id,full_name,identity_document,verified_by,verified_at) VALUES(?,'Original Guest','GUEST-12345',?,now())",id,actor);
+        String contactUrl="/api/v1/reception/reservations/"+code+"/guest-contact";
+        var remote=(org.springframework.test.web.servlet.request.RequestPostProcessor)r->{r.setRemoteAddr("203.0.113.91");return r;};
+        mvc.perform(patch(contactUrl).header("Authorization",outsider).contentType("application/json")
+                .content("{\"expectedVersion\":0,\"fullName\":\"Changed Guest\",\"email\":\"changed@example.test\",\"phone\":\"0901234567\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(patch(contactUrl).header("Authorization",guest).contentType("application/json")
+                .content("{\"expectedVersion\":0,\"fullName\":\"Changed Guest\",\"email\":\"changed@example.test\",\"phone\":\"0901234567\"}"))
+                .andExpect(status().isForbidden());
+        String contactBody="{\"expectedVersion\":0,\"fullName\":\"Changed Guest\",\"email\":\"changed@example.test\",\"phone\":\"0901234567\"}";
+        mvc.perform(patch(contactUrl).header("Authorization",staff).with(remote).contentType("application/json").content(contactBody))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.fullName").value("Changed Guest"))
+                .andExpect(jsonPath("$.email").value("changed@example.test")).andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.verificationValid").value(false));
+        mvc.perform(patch(contactUrl).header("Authorization",staff).contentType("application/json")
+                .content(contactBody))
+                .andExpect(status().isConflict());
+        assertEquals("Changed Guest",jdbc.queryForObject("SELECT full_name FROM hotel.reservation_guest_contacts WHERE reservation_id=?",String.class,id));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE action='RESERVATION_GUEST_CONTACT_UPDATED' AND entity_id=? AND actor_id=? AND host(ip)='203.0.113.91'",Integer.class,id,actor));
+
+        var target=changeTarget(f[1],day.plusDays(2),1);
+        String previewUrl="/api/v1/reception/reservations/"+code+"/change-preview",changeUrl="/api/v1/reception/reservations/"+code+"/change";
+        String targetJson=json.writeValueAsString(target);
+        mvc.perform(post(previewUrl).header("Authorization",outsider).contentType("application/json").content(targetJson)).andExpect(status().isNotFound());
+        mvc.perform(post(previewUrl).header("Authorization",guest).contentType("application/json").content(targetJson)).andExpect(status().isForbidden());
+        var quote=json.readTree(mvc.perform(post(previewUrl).header("Authorization",staff).contentType("application/json").content(targetJson))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        UUID requestId=UUID.randomUUID();
+        String body=json.writeValueAsString(Map.of("target",quote.path("target"),"expectedVersion",quote.path("version").asLong(),"quoteToken",quote.path("quoteToken").asText()));
+        var staleBody=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(body);staleBody.put("expectedVersion",0);
+        mvc.perform(post(changeUrl).header("Authorization",staff).header("Idempotency-Key",requestId.toString()).contentType("application/json")
+                .content(json.writeValueAsString(staleBody)))
+                .andExpect(status().isConflict());
+        String first=mvc.perform(post(changeUrl).header("Authorization",staff).header("Idempotency-Key",requestId.toString()).with(remote)
+                .contentType("application/json").content(body)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.quote.discount").value(0)).andReturn().getResponse().getContentAsString();
+        assertEquals(first,mvc.perform(post(changeUrl).header("Authorization",staff).header("Idempotency-Key",requestId.toString()).with(remote)
+                .contentType("application/json").content(body)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE action='STAFF_RESERVATION_CHANGED' AND entity_id=? AND actor_id=? AND host(ip)='203.0.113.91'",Integer.class,id,actor));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.reservation_changes WHERE reservation_id=?",Integer.class,id));
+        jdbc.update("UPDATE hotel.reservations SET status='CHECKED_IN' WHERE id=?",id);
+        mvc.perform(patch(contactUrl).header("Authorization",staff).contentType("application/json")
+                .content("{\"expectedVersion\":2,\"fullName\":\"Different Guest\",\"email\":\"after@example.test\",\"phone\":\"0907654321\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PRIMARY_GUEST_LOCKED"));
+        mvc.perform(patch(contactUrl).header("Authorization",staff).contentType("application/json")
+                .content("{\"expectedVersion\":2,\"fullName\":\"Changed Guest\",\"email\":\"after@example.test\",\"phone\":\"0907654321\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(3))
+                .andExpect(jsonPath("$.fullName").value("Changed Guest")).andExpect(jsonPath("$.email").value("after@example.test"));
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE action='RESERVATION_GUEST_CONTACT_UPDATED' AND entity_id=? AND actor_id=?",Integer.class,id,actor));
+    }
+
+    @Test
     void staffCancellationUsesBookedPolicyOrExplicitWaiverAndOriginalRefundMethods() throws Exception {
         long[] f=stayFixture("Staff cancellation",4),other=stayFixture("Other staff cancellation",1);
-        jdbc.update("INSERT INTO hotel.room_cancellation_policies(room_type_id,free_before_hours,late_fee_percent) VALUES(?,10000,50)",f[1]);
+        jdbc.update("UPDATE hotel.room_cancellation_policies SET free_before_hours=10000,late_fee_percent=50 WHERE room_type_id=?",f[1]);
         long actor=fixtureUser("staff-cancel@example.test","!",role("RECEPTIONIST"),f[0]);String staff=linkedBearer("staff-cancel-login@example.test",actor);
         String admin=maintenanceAdmin("staff-cancel-admin");
         String outsider=linkedBearer("staff-cancel-other-login@example.test",fixtureUser("staff-cancel-other@example.test","!",role("RECEPTIONIST"),other[0]));
@@ -859,6 +921,7 @@ class AccountBookingIntegrationTest {
     @Test
     void staffCancellationValidatesWaiverPolicyAndRollsBackOnAuditFailure() throws Exception {
         long[] f=stayFixture("Staff cancellation rollback",2);
+        jdbc.update("DELETE FROM hotel.room_cancellation_policies WHERE room_type_id=?",f[1]);
         String email="staff-cancel-rollback@example.test";String staff=linkedBearer("staff-cancel-rollback-login@example.test",fixtureUser(email,"!",role("RECEPTIONIST"),f[0]));
         registerAndVerify("staff-cancel-rollback-guest@example.test");String guest=loginBearer("staff-cancel-rollback-guest@example.test");
         LocalDate day=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(7);
@@ -906,7 +969,7 @@ class AccountBookingIntegrationTest {
     @Test
     void concurrentStaffCancellationDoesNotReleaseOrRefundTwice() throws Exception {
         long[] f=stayFixture("Staff cancellation race",1);
-        jdbc.update("INSERT INTO hotel.room_cancellation_policies(room_type_id,free_before_hours,late_fee_percent) VALUES(?,0,50)",f[1]);
+        jdbc.update("UPDATE hotel.room_cancellation_policies SET free_before_hours=0,late_fee_percent=50 WHERE room_type_id=?",f[1]);
         String staff=linkedBearer("staff-cancel-race-login@example.test",fixtureUser("staff-cancel-race@example.test","!",role("RECEPTIONIST"),f[0]));
         registerAndVerify("staff-cancel-race-guest@example.test");String guest=loginBearer("staff-cancel-race-guest@example.test");
         LocalDate day=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(8);
@@ -1008,7 +1071,7 @@ class AccountBookingIntegrationTest {
         LocalDate day=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(7);
         String code=guestHold(guest,f[1],day,day.plusDays(1));long id=jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?",Long.class,code);
         jdbc.update("UPDATE hotel.reservations SET status='CHECKED_IN',actual_checkin=clock_timestamp() WHERE id=?",id);
-        long service=jdbc.queryForObject("INSERT INTO hotel.services(branch_id,category,name,current_price) VALUES(?,'Other','Counter bill service',20) RETURNING id",Long.class,f[0]);
+        long service=jdbc.queryForObject("INSERT INTO hotel.services(branch_id,category,name,service_group,current_price) VALUES(?,'Other','Counter bill service','OTHER',20) RETURNING id",Long.class,f[0]);
         jdbc.update("INSERT INTO hotel.service_usages(reservation_id,service_id,quantity,unit_price) VALUES(?,?,1,20)",id,service);
         String url="/api/v1/reception/reservations/"+code+"/payments",key=UUID.randomUUID().toString();
         mvc.perform(get("/api/v1/reception/reservations/"+code).header("Authorization",staff)).andExpect(status().isOk())
@@ -1096,6 +1159,38 @@ class AccountBookingIntegrationTest {
         assertEquals(before,jdbc.queryForObject("SELECT to_jsonb(r)::text FROM hotel.reservations r WHERE code=?",String.class,code));
         assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE action='SUPPORT_REQUEST_CREATED' AND entity_id=?",Integer.class,request));
     }
+
+    @Test
+    void supportRepliesAreSeparateAndMoveNewRequestsToProcessing() throws Exception {
+        long[] f=stayFixture("Support replies",1);
+        registerAndVerify("support-reply-owner@example.test");String owner=loginBearer("support-reply-owner@example.test");
+        String staff=linkedBearer("support-reply-staff-login@example.test",fixtureUser("support-reply-staff@example.test","!",role("RECEPTIONIST"),f[0]));
+        LocalDate day=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(5);
+        String code=guestHold(owner,f[1],day,day.plusDays(1));
+        long request=json.readTree(mvc.perform(post("/api/v1/bookings/mine/"+code+"/support").header("Authorization",owner)
+                .contentType("application/json").content("{\"type\":\"OTHER\",\"title\":\"Need help\",\"content\":\"Please reply\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("NEW"))
+                .andReturn().getResponse().getContentAsString()).path("id").asLong();
+        String replies="/api/v1/reception/support-requests/"+request+"/replies";
+        mvc.perform(post(replies).header("Authorization",owner).contentType("application/json").content("{\"message\":\"Hello\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(replies).header("Authorization",staff).contentType("application/json").content("{\"message\":\"  \"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(replies).header("Authorization",staff).contentType("application/json").content("{\"message\":\"First reply\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.requestId").value(request)).andExpect(jsonPath("$.message").value("First reply"));
+        assertEquals("PROCESSING",jdbc.queryForObject("SELECT status FROM hotel.support_requests WHERE id=?",String.class,request));
+        mvc.perform(post(replies).header("Authorization",staff).contentType("application/json").content("{\"message\":\"Second reply\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.message").value("Second reply"));
+        mvc.perform(get(replies).header("Authorization",staff)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[0].message").value("First reply"))
+                .andExpect(jsonPath("$[1].message").value("Second reply"));
+        mvc.perform(get("/api/v1/bookings/mine/support/"+request+"/replies").header("Authorization",owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM hotel.support_replies WHERE request_id=?",Integer.class,request));
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE action='SUPPORT_REPLY_CREATED' AND entity_name='support_replies' AND after_data->>'requestId'=?",Integer.class,Long.toString(request)));
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests n JOIN hotel.reservations r ON r.id=n.reservation_id WHERE r.code=? AND n.event_key LIKE 'support-reply:%'",Integer.class,code));
+    }
+
     @Test
     void concurrentSupportCreationWarnsOnceAndAuditFailureLeavesNoRequest() throws Exception {
         long[] f=stayFixture("Support race",1);
@@ -1843,9 +1938,9 @@ class AccountBookingIntegrationTest {
                 """,Long.class,reviewed,type);
         var reviewCreated=legacy.queryForObject("SELECT created_at FROM hotel.reviews WHERE id=?",java.sql.Timestamp.class,oldReview);
 
-        assertEquals(23, flyway.migrate().migrationsExecuted);
+        assertEquals(25, flyway.migrate().migrationsExecuted);
         assertEquals(0, flyway.migrate().migrationsExecuted);
-        assertEquals("34", flyway.info().current().getVersion().getVersion());
+        assertEquals("36", flyway.info().current().getVersion().getVersion());
         var preserved=legacy.queryForMap("SELECT * FROM hotel.reviews WHERE id=?",oldReview);
         assertEquals(4,preserved.get("score"));assertEquals(3,preserved.get("cleanliness"));assertEquals(5,preserved.get("service_score"));
         assertEquals("Legacy review",preserved.get("content"));assertEquals(reviewCreated,preserved.get("created_at"));
@@ -1936,6 +2031,8 @@ class AccountBookingIntegrationTest {
         long otherCleaner = fixtureUser("other-cleaner@example.test", hash, cleaningRole, otherBranch);
         assertEquals("READY", registerAndVerify("lifecycle-guest@example.test"));
         String guestToken = loginBearer("lifecycle-guest@example.test");
+        registerAndVerify("other-invoice-guest@example.test");
+        String otherGuestToken = loginBearer("other-invoice-guest@example.test");
         String staffToken = linkedBearer("lifecycle-login@example.test", staff);
         String otherStaffToken = linkedBearer("other-login@example.test", otherStaff);
         String cleanerToken = linkedBearer("cleaner-login@example.test", cleaner);
@@ -2006,6 +2103,8 @@ class AccountBookingIntegrationTest {
                 .contentType("application/json").content(checkIn)).andExpect(status().isForbidden());
         mvc.perform(post(url + "/checkin").header("Authorization", staffToken).contentType("application/json").content(checkIn))
                 .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/bookings/mine/" + code + "/invoice").header("Authorization", guestToken))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVOICE_NOT_CLOSED"));
         String cleaningUrl = "/api/v1/housekeeping/rooms/" + room + "/cleaning-status";
         int occupiedVersion = roomVersion(cleanerToken, room);
         mvc.perform(put(cleaningUrl).header("Authorization", cleanerToken)
@@ -2014,6 +2113,18 @@ class AccountBookingIntegrationTest {
         mvc.perform(post(url + "/checkout").header("Authorization", staffToken)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.reservationStatus").value("CHECKED_OUT"))
                 .andExpect(jsonPath("$.invoiceStatus").value("CLOSED"));
+        mvc.perform(get("/api/v1/bookings/mine/" + code + "/invoice").header("Authorization", guestToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CLOSED"))
+                .andExpect(jsonPath("$.reservationId").value(reservation)).andExpect(jsonPath("$.number").isNotEmpty())
+                .andExpect(jsonPath("$.total").value(200)).andExpect(jsonPath("$.lines").isArray())
+                .andExpect(jsonPath("$.lines.length()").value(org.hamcrest.Matchers.greaterThan(0)));
+        mvc.perform(get("/api/v1/bookings/mine/" + code + "/invoice/export").header("Authorization", guestToken))
+                .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("text/html"))
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("invoice-")))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("200.00")));
+        mvc.perform(get("/api/v1/bookings/mine/" + code + "/invoice").header("Authorization", otherGuestToken))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESERVATION_NOT_FOUND"));
         assertEquals("DIRTY", jdbc.queryForObject("SELECT cleaning::text FROM hotel.rooms WHERE id=?", String.class, room));
         // The read path returns the version the caller sends back; checkout increased it.
         mvc.perform(get("/api/v1/housekeeping/rooms").param("cleaningStatus", "DIRTY").header("Authorization", cleanerToken))
@@ -2327,6 +2438,9 @@ class AccountBookingIntegrationTest {
         Account first = account("admin-a@example.test", "ROLE_ADMIN", "DA_KICH_HOAT");
         Account second = account("admin-b@example.test", "ROLE_ADMIN", "DA_KICH_HOAT");
         Account target = account("managed@example.test", "ROLE_USER", "DA_KICH_HOAT");
+        long[] roleFixture=stayFixture("Admin role changes",1);
+        long targetUser=fixtureUser("managed-business@example.test","!",role("RECEPTIONIST"),roleFixture[0]);
+        jdbc.update("INSERT INTO hotel.account_user_links(account_id,user_id) VALUES(?,?)",target.getId(),targetUser);
         String admin = bearer(first);
         String targetBefore = bearer(target);
         String statusUrl = "/api/v1/admin/accounts/" + target.getId() + "/status";
@@ -2344,7 +2458,7 @@ class AccountBookingIntegrationTest {
 
         String afterUnlock = bearer(target);
         mvc.perform(patch("/api/v1/admin/accounts/" + target.getId() + "/role").header("Authorization", admin)
-                .contentType("application/json").content("{\"vaiTro\":\"ROLE_RECEPTIONIST\"}")).andExpect(status().isOk());
+                .contentType("application/json").content("{\"vaiTro\":\"ROLE_RECEPTIONIST\",\"branchId\":"+roleFixture[0]+"}")).andExpect(status().isOk());
         mvc.perform(get("/api/v1/accounts/me").header("Authorization", afterUnlock)).andExpect(status().isForbidden());
         mvc.perform(patch("/api/v1/admin/accounts/" + target.getId() + "/role").header("Authorization", admin)
                 .contentType("application/json").content("{\"vaiTro\":\"ROLE_MANAGER\"}")).andExpect(status().isBadRequest());
@@ -2403,17 +2517,56 @@ class AccountBookingIntegrationTest {
     }
 
     @Test
-    void linkedAccountRoleIsManagedByHotelUsers() throws Exception {
+    void linkedAccountRoleChangesAreMirroredToHotelUsers() throws Exception {
         Account admin = account("role-admin@example.test", "ROLE_ADMIN", "DA_KICH_HOAT");
-        long user = fixtureUser("linked-role@example.test", "!", role("RECEPTIONIST"), null);
+        long[] fixture=stayFixture("Linked role change",1);
+        long[] otherFixture=stayFixture("Linked role change branch move",1);
+        role("HOUSEKEEPING");
+        long user = fixtureUser("linked-role@example.test", "!", role("RECEPTIONIST"), fixture[0]);
         Account linked = account("linked-role-login@example.test", "ROLE_USER", "DA_KICH_HOAT");
         jdbc.update("INSERT INTO hotel.account_user_links(account_id, user_id) VALUES(?, ?)", linked.getId(), user);
+        String staleSession=bearer(linked);
+        mvc.perform(patch("/api/v1/admin/accounts/" + linked.getId() + "/role").header("Authorization", bearer(admin))
+                .contentType("application/json").content("{\"vaiTro\":\"ROLE_HOUSEKEEPING\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACTIVE_BRANCH_REQUIRED"));
+        assertEquals("RECEPTIONIST",jdbc.queryForObject("SELECT r.code FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id WHERE u.id=?",String.class,user));
+        mvc.perform(patch("/api/v1/admin/accounts/" + linked.getId() + "/role").header("Authorization", bearer(admin))
+                .contentType("application/json").content("{\"vaiTro\":\"ROLE_HOUSEKEEPING\",\"branchId\":"+fixture[0]+"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.vaiTro").value("ROLE_HOUSEKEEPING"));
+        assertEquals("HOUSEKEEPING",jdbc.queryForObject("SELECT r.code FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id WHERE u.id=?",String.class,user));
+        assertEquals(fixture[0],jdbc.queryForObject("SELECT branch_id FROM hotel.users WHERE id=?",Long.class,user));
+        mvc.perform(get("/api/v1/accounts/me").header("Authorization",staleSession)).andExpect(status().isForbidden());
+        mvc.perform(patch("/api/v1/admin/accounts/" + linked.getId() + "/role").header("Authorization", bearer(admin))
+                .contentType("application/json").content("{\"vaiTro\":\"ROLE_HOUSEKEEPING\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.vaiTro").value("ROLE_HOUSEKEEPING"));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.account_audit_logs WHERE target_account_id=? AND action='ACCOUNT_ROLE_CHANGED'",Integer.class,linked.getId()));
+        mvc.perform(patch("/api/v1/admin/accounts/" + linked.getId() + "/role").header("Authorization", bearer(admin))
+                .contentType("application/json").content("{\"vaiTro\":\"ROLE_RECEPTIONIST\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACTIVE_BRANCH_REQUIRED"));
+        mvc.perform(patch("/api/v1/admin/accounts/" + linked.getId() + "/role").header("Authorization", bearer(admin))
+                .contentType("application/json").content("{\"vaiTro\":\"ROLE_RECEPTIONIST\",\"branchId\":"+otherFixture[0]+"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.vaiTro").value("ROLE_RECEPTIONIST"));
+        assertEquals(otherFixture[0],jdbc.queryForObject("SELECT branch_id FROM hotel.users WHERE id=?",Long.class,user));
+        role("ADMIN");
         mvc.perform(patch("/api/v1/admin/accounts/" + linked.getId() + "/role").header("Authorization", bearer(admin))
                 .contentType("application/json").content("{\"vaiTro\":\"ROLE_ADMIN\"}"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ROLE_MANAGED_BY_HOTEL_USERS"));
-        assertEquals("ROLE_USER", accounts.findById(linked.getId()).orElseThrow().getVaiTro());
-        assertEquals("RECEPTIONIST", jdbc.queryForObject(
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.vaiTro").value("ROLE_ADMIN"));
+        assertEquals("ROLE_ADMIN", accounts.findById(linked.getId()).orElseThrow().getVaiTro());
+        assertEquals("ADMIN", jdbc.queryForObject(
                 "SELECT r.code FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id WHERE u.id=?", String.class, user));
+        assertNull(jdbc.queryForObject("SELECT branch_id FROM hotel.users WHERE id=?",Long.class,user));
+        assertEquals(3,jdbc.queryForObject("SELECT token_version FROM hotel.account WHERE id=?",Integer.class,linked.getId()));
+        assertEquals(3,jdbc.queryForObject("SELECT count(*) FROM hotel.account_audit_logs WHERE target_account_id=? AND action='ACCOUNT_ROLE_CHANGED'",Integer.class,linked.getId()));
+        assertEquals(3,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_name='users' AND entity_id=? AND action='STAFF_ROLE_SCOPE_CHANGED'",Integer.class,user));
+        var latest=jdbc.queryForMap("SELECT before_data::text AS before_payload,after_data::text AS after_payload FROM hotel.audit_logs WHERE entity_name='users' AND entity_id=? AND action='STAFF_ROLE_SCOPE_CHANGED' ORDER BY id DESC LIMIT 1",user);
+        assertEquals("RECEPTIONIST",json.readTree(latest.get("before_payload").toString()).path("role").asText());
+        assertEquals("ADMIN",json.readTree(latest.get("after_payload").toString()).path("role").asText());
+        assertTrue(json.readTree(latest.get("after_payload").toString()).path("branchId").isNull());
+
+        Account unlinkedStaff=account("unlinked-role-target@example.test","ROLE_USER","DA_KICH_HOAT");
+        mvc.perform(patch("/api/v1/admin/accounts/"+unlinkedStaff.getId()+"/role").header("Authorization",bearer(admin))
+                .contentType("application/json").content("{\"vaiTro\":\"ROLE_RECEPTIONIST\",\"branchId\":"+fixture[0]+"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STAFF_LINK_REQUIRED"));
 
         // Locking the Account also blocks the linked user's HTTP Basic login.
         String hash = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("fixture-only");
@@ -2561,7 +2714,9 @@ class AccountBookingIntegrationTest {
         mvc.perform(post(usages).header("Authorization",staff).contentType("application/json").content("{\"serviceId\":"+service+",\"quantity\":1}"))
                 .andExpect(status().isNotFound());
         assertEquals(List.of(25,40),jdbc.queryForList("SELECT unit_price::integer FROM hotel.service_usages WHERE reservation_id=? ORDER BY id",Integer.class,reservation));
-        var unused=json.readTree(mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content(body.replace("Laundry","Unused")))
+        var unusedBody=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(body);
+        unusedBody.put("name","Unused");
+        var unused=json.readTree(mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content(unusedBody.toString()))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         long unusedId=unused.path("id").asLong();
         mvc.perform(delete(url+"/"+unusedId).header("Authorization",admin).param("expectedVersion","0")).andExpect(status().isNoContent());
@@ -2600,6 +2755,87 @@ class AccountBookingIntegrationTest {
         assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_name='branches' AND entity_id=?",Integer.class,id));
         assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.branches WHERE lower(btrim(name))=lower(?)",Integer.class,name));
         mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content(body.replace("14:00","invalid"))).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void branchDeactivationRetainsHistoryIsIdempotentAndBlocksLiveStays() throws Exception {
+        String admin=maintenanceAdmin("branch-deactivation");long[] idle=stayFixture("Branch deactivation idle",1);
+        String url="/api/v1/management/branches/"+idle[0]+"/deactivate";
+        mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content("{}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":0}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false)).andExpect(jsonPath("$.version").value(1));
+        mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":1}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_name='branches' AND entity_id=? AND action='BRANCH_DEACTIVATED'",Integer.class,idle[0]));
+        assertNull(jdbc.queryForObject("SELECT deleted_at FROM hotel.branches WHERE id=?",java.sql.Timestamp.class,idle[0]),"deactivation is a soft state change");
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.branches WHERE id=?",Integer.class,idle[0]));
+
+        long[] pending=stayFixture("Branch deactivation pending",1);
+        registerAndVerify("branch-deactivation-guest@example.test");String guest=loginBearer("branch-deactivation-guest@example.test");
+        LocalDate arrival=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(4);
+        String code=guestHold(guest,pending[1],arrival,arrival.plusDays(1));
+        String pendingUrl="/api/v1/management/branches/"+pending[0]+"/deactivate";
+        long before=jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs",Long.class);
+        mvc.perform(post(pendingUrl).header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":0}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("BRANCH_HAS_ACTIVE_RESERVATIONS"));
+        assertTrue(jdbc.queryForObject("SELECT active FROM hotel.branches WHERE id=?",Boolean.class,pending[0]));
+        assertEquals(before,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs",Long.class));
+        long reservation=jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?",Long.class,code);
+        jdbc.update("UPDATE hotel.reservations SET status='CHECKED_IN',check_in=current_date-2,check_out=current_date-1,hold_expires_at=NULL WHERE id=?",reservation);
+        mvc.perform(post(pendingUrl).header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":0}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("BRANCH_HAS_ACTIVE_RESERVATIONS"));
+        assertTrue(jdbc.queryForObject("SELECT active FROM hotel.branches WHERE id=?",Boolean.class,pending[0]));
+        assertEquals(before,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs",Long.class));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.reservations WHERE code=?",Integer.class,code));
+    }
+
+    @Test
+    void roomCatalogueCreateAndEditPersistsPositiveBasePriceVersionAndAudit() throws Exception {
+        long[] fixture=stayFixture("Room catalogue CRUD",1);String admin=maintenanceAdmin("room-catalogue-crud");String url="/api/v1/room-catalogue";
+        String invalid="{\"name\":\"Zero price\",\"capacity\":2,\"basePrice\":0,\"images\":[]}";
+        mvc.perform(post(url+"/branches/"+fixture[0]+"/room-types").header("Authorization",admin).contentType("application/json").content(invalid))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.basePrice").exists());
+        var typeRequest=new java.util.LinkedHashMap<String,Object>();typeRequest.put("name","Managed room type");typeRequest.put("description","Initial");typeRequest.put("capacity",2);
+        typeRequest.put("basePrice",150);typeRequest.put("areaM2",25);typeRequest.put("bedType","Queen");typeRequest.put("amenities","WiFi");typeRequest.put("viewDescription","City");typeRequest.put("images",List.of());
+        var created=json.readTree(mvc.perform(post(url+"/branches/"+fixture[0]+"/room-types").header("Authorization",admin).contentType("application/json").content(json.writeValueAsString(typeRequest)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.target.version").value(0)).andExpect(jsonPath("$.roomType.basePrice").value(150)).andReturn().getResponse().getContentAsString());
+        long type=created.path("target").path("id").asLong();typeRequest.put("basePrice",175);typeRequest.put("capacity",3);typeRequest.put("expectedVersion",0);
+        mvc.perform(put(url+"/room-types/"+type).header("Authorization",admin).contentType("application/json").content(json.writeValueAsString(typeRequest)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.target.version").value(1)).andExpect(jsonPath("$.roomType.capacity").value(3)).andExpect(jsonPath("$.roomType.basePrice").value(175));
+        mvc.perform(put(url+"/room-types/"+type).header("Authorization",admin).contentType("application/json").content(json.writeValueAsString(typeRequest)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_ROOM_CATALOGUE"));
+        var roomCreated=json.readTree(mvc.perform(post(url+"/branches/"+fixture[0]+"/rooms").header("Authorization",admin).contentType("application/json")
+                .content(json.writeValueAsString(new com.Hotel.Module_Phong.entity.RoomCatalogue.RoomDraft("201",2,type,"City",null))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.target.version").value(0)).andReturn().getResponse().getContentAsString());
+        long room=roomCreated.path("target").path("id").asLong();
+        mvc.perform(put(url+"/rooms/"+room).header("Authorization",admin).contentType("application/json")
+                .content(json.writeValueAsString(new com.Hotel.Module_Phong.entity.RoomCatalogue.RoomDraft("202",3,type,"Garden",0L))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.target.version").value(1)).andExpect(jsonPath("$.room.roomNumber").value("202"));
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_name='room_types' AND entity_id=?",Integer.class,type));
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_name='rooms' AND entity_id=?",Integer.class,room));
+        assertEquals(new java.math.BigDecimal("175.00"),jdbc.queryForObject("SELECT base_price FROM hotel.room_types WHERE id=?",java.math.BigDecimal.class,type));
+        assertEquals("READY",jdbc.queryForObject("SELECT cleaning::text FROM hotel.rooms WHERE id=?",String.class,room));
+    }
+
+    @Test
+    void serviceCatalogueMapsLegacyLabelsToCanonicalGroupsAndFiltersByGroup() throws Exception {
+        long[] fixture=stayFixture("Service groups",1);String admin=maintenanceAdmin("service-groups");String url="/api/v1/management/services";
+        Map<String,String> labels=Map.of("FOOD_AND_BEVERAGE","Food","LAUNDRY","Laundry","MINIBAR","Minibar","TRANSPORTATION","Transport","OTHER","Khac");
+        java.util.ArrayList<Long> ids=new java.util.ArrayList<>();int index=0;
+        for(var entry:labels.entrySet()){
+            String body=json.writeValueAsString(Map.of("branchId",fixture[0],"name","Group "+index++,"category",entry.getValue(),"unit","item","price",25));
+            var created=json.readTree(mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content(body))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.serviceGroup").value(entry.getKey())).andReturn().getResponse().getContentAsString());
+            ids.add(created.path("id").asLong());
+        }
+        mvc.perform(post(url).header("Authorization",admin).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("branchId",fixture[0],"name","Invalid group","category","LODGING","unit","item","price",10))))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.category").exists());
+        for(var entry:labels.entrySet())mvc.perform(get(url).header("Authorization",admin).param("branchId",Long.toString(fixture[0])).param("category",entry.getKey()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].serviceGroup").value(entry.getKey()));
+        assertEquals(5,jdbc.queryForObject("SELECT count(*) FROM hotel.services WHERE branch_id=? AND service_group IN ('FOOD_AND_BEVERAGE','LAUNDRY','MINIBAR','TRANSPORTATION','OTHER')",Integer.class,fixture[0]));
+        assertEquals(5,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_name='services' AND entity_id IN (?,?,?,?,?) AND action='SERVICE_CREATED'",Integer.class,ids.toArray()));
     }
 
     @Test
@@ -2671,6 +2907,50 @@ class AccountBookingIntegrationTest {
             }
             assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests WHERE reservation_id=? AND event_key=?",Integer.class,id,"NO_SHOW:"+id));
         }
+    }
+
+    @Test
+    void noShowRestoreKeepsFeeAndCashRefundHistoryAndRestoresOnlyRemainingInventory() throws Exception {
+        long[] fixture=stayFixture("No-show restoration",2),other=stayFixture("No-show restoration other branch",1);
+        long actor=fixtureUser("no-show-restore-staff@example.test","!",role("RECEPTIONIST"),fixture[0]);
+        String staff=linkedBearer("no-show-restore-login@example.test",actor);
+        String outsider=linkedBearer("no-show-restore-other-login@example.test",fixtureUser("no-show-restore-other@example.test","!",role("RECEPTIONIST"),other[0]));
+        registerAndVerify("no-show-restore-guest@example.test");String guest=loginBearer("no-show-restore-guest@example.test");
+        LocalDate from=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(7);
+        String code=guestHold(guest,fixture[1],from,from.plusDays(2));long id=jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?",Long.class,code);
+        jdbc.update("UPDATE hotel.reservations SET status='CONFIRMED',check_in=current_date-1,check_out=current_date+1,hold_expires_at=NULL WHERE id=?",id);
+        jdbc.update("UPDATE hotel.reservation_nights n SET stay_date=n.stay_date-(?::date-(current_date-1)) FROM hotel.reservation_details d WHERE n.reservation_detail_id=d.id AND d.reservation_id=?",from,id);
+        jdbc.update("INSERT INTO hotel.payments(reservation_id,amount,method,status,obligation_key) VALUES(?,200,'CASH','PAID',?)",id,UUID.randomUUID().toString());
+        assertEquals(1,jdbc.queryForObject("SELECT hotel.available_count(?,current_date)",Integer.class,fixture[1]));
+        var service=applicationContext.getBean(com.Hotel.Module_DatPhong.service.NoShowService.class);
+        assertTrue(service.process(id));assertFalse(service.process(id));
+        assertEquals("NO_SHOW",jdbc.queryForObject("SELECT status::text FROM hotel.reservations WHERE id=?",String.class,id));
+        assertEquals(2,jdbc.queryForObject("SELECT hotel.available_count(?,current_date)",Integer.class,fixture[1]));
+        long refund=jdbc.queryForObject("SELECT id FROM hotel.refunds WHERE reservation_id=?",Long.class,id);
+        mvc.perform(post("/api/reservations/"+id+"/refunds/"+refund+"/confirm-cash").header("Authorization",staff)
+                .contentType("application/json").content("{\"cashReturned\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DONE"));
+        String restoreUrl="/api/v1/reception/reservations/"+code+"/no-show/restore";
+        mvc.perform(post(restoreUrl).header("Authorization",staff).contentType("application/json").content("{\"reason\":\"\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(restoreUrl).header("Authorization",outsider).contentType("application/json").content("{\"reason\":\"Guest returned\"}"))
+                .andExpect(status().isNotFound());
+        String body="{\"reason\":\"Guest returned and room remains available\"}";
+        mvc.perform(post(restoreUrl).header("Authorization",staff).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        mvc.perform(post(restoreUrl).header("Authorization",staff).contentType("application/json").content(body))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_RESERVATION_STATE"));
+        assertEquals("CONFIRMED",jdbc.queryForObject("SELECT status::text FROM hotel.reservations WHERE id=?",String.class,id));
+        assertEquals(1,jdbc.queryForObject("SELECT hotel.available_count(?,current_date)",Integer.class,fixture[1]));
+        assertEquals(100,jdbc.queryForObject("SELECT fee::integer FROM hotel.no_show_outcomes WHERE reservation_id=?",Integer.class,id));
+        assertEquals(100,jdbc.queryForObject("SELECT retained::integer FROM hotel.no_show_outcomes WHERE reservation_id=?",Integer.class,id));
+        assertEquals(100,jdbc.queryForObject("SELECT refund_total::integer FROM hotel.no_show_outcomes WHERE reservation_id=?",Integer.class,id));
+        assertEquals("DONE",jdbc.queryForObject("SELECT status FROM hotel.refunds WHERE id=?",String.class,refund));
+        assertEquals(200,jdbc.queryForObject("SELECT sum(amount)::integer FROM hotel.payments WHERE reservation_id=? AND status='PAID'",Integer.class,id));
+        assertEquals(100,jdbc.queryForObject("SELECT sum(amount)::integer FROM hotel.refunds WHERE reservation_id=? AND status='DONE'",Integer.class,id));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE action='RESERVATION_NO_SHOW_RESTORED' AND entity_id=? AND actor_id=?",Integer.class,id,actor));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.no_show_outcomes WHERE reservation_id=?",Integer.class,id));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.refunds WHERE reservation_id=?",Integer.class,id));
     }
 
     @Test
@@ -2848,6 +3128,75 @@ class AccountBookingIntegrationTest {
         assertEquals(usages,jdbc.queryForObject("SELECT count(*) FROM hotel.promotion_usages",Long.class));
     }
 
+    @Test
+    void promotionAudienceBoundariesAndZeroTotalFullOrDepositConfirmationAreConsistent() throws Exception {
+        long[] fixture=stayFixture("Promotion audience and zero total",2);
+        String email="promo-audience@example.test";registerAndVerify(email);String owner=loginBearer(email);
+        UUID account=accounts.findByEmail(email).orElseThrow().getId();
+        long customer=jdbc.queryForObject("SELECT c.id FROM hotel.account_user_links l JOIN hotel.customers c ON c.user_id=l.user_id WHERE l.account_id=?",Long.class,account);
+        LocalDate from=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(8);
+        var draft=new BookingPlacement.Draft(fixture[0],from,from.plusDays(1),1,List.of(new BookingPlacement.Item(fixture[1],1)));
+        Map<String,String> codes=new java.util.LinkedHashMap<>();
+        for(String scope:List.of("ALL_CUSTOMERS","FIRST_TIME_CUSTOMERS","RETURNING_CUSTOMERS","FREQUENT_CUSTOMERS","VIP")){
+            String code="AUD-"+scope.substring(0,Math.min(scope.length(),14))+"-"+UUID.randomUUID().toString().substring(0,8);
+            codes.put(scope,code);
+            jdbc.update("INSERT INTO hotel.promotions(code,name,kind,amount,starts_at,ends_at,customer_scope) VALUES(?,?,'PERCENT',100,clock_timestamp()-interval '1 day',clock_timestamp()+interval '2 days',?)",
+                    code,scope,scope);
+        }
+        java.util.function.Function<String,com.fasterxml.jackson.databind.JsonNode> preview=scope->{
+            try{
+                var request=new BookingPlacement.Request(draft,new BookingPlacement.Guest("Audience Guest",email,"0901234567"),"",codes.get(scope),BookingPlacement.PaymentMode.FULL);
+                return json.readTree(mvc.perform(post("/api/v1/bookings/preview").header("Authorization",owner).contentType("application/json")
+                        .content(json.writeValueAsString(request))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("promotion");
+            }catch(Exception ex){throw new RuntimeException(ex);}
+        };
+        assertTrue(preview.apply("ALL_CUSTOMERS").path("valid").asBoolean());
+        assertTrue(preview.apply("FIRST_TIME_CUSTOMERS").path("valid").asBoolean());
+        assertEquals("PROMOTION_CUSTOMER_SCOPE",preview.apply("RETURNING_CUSTOMERS").path("code").asText());
+        assertEquals("PROMOTION_CUSTOMER_SCOPE",preview.apply("FREQUENT_CUSTOMERS").path("code").asText());
+        assertEquals("PROMOTION_CUSTOMER_SCOPE",preview.apply("VIP").path("code").asText());
+        for(int i=0;i<1;i++)jdbc.update("INSERT INTO hotel.reservations(code,branch_id,customer_id,check_in,check_out,status,quoted_total) VALUES(?,?,?,current_date-3,current_date-2,'CHECKED_OUT',100)",
+                "AUDIENCE-STAY-"+UUID.randomUUID().toString().substring(0,12),fixture[0],customer);
+        assertTrue(preview.apply("RETURNING_CUSTOMERS").path("valid").asBoolean(),"one completed stay is returning");
+        assertFalse(preview.apply("FREQUENT_CUSTOMERS").path("valid").asBoolean(),"one completed stay is not frequent");
+        for(int i=0;i<1;i++)jdbc.update("INSERT INTO hotel.reservations(code,branch_id,customer_id,check_in,check_out,status,quoted_total) VALUES(?,?,?,current_date-5,current_date-4,'CHECKED_OUT',100)",
+                "AUDIENCE-STAY-"+UUID.randomUUID().toString().substring(0,12),fixture[0],customer);
+        assertTrue(preview.apply("RETURNING_CUSTOMERS").path("valid").asBoolean(),"two completed stays remain returning");
+        assertFalse(preview.apply("FREQUENT_CUSTOMERS").path("valid").asBoolean(),"two completed stays are below the frequent threshold");
+        jdbc.update("INSERT INTO hotel.reservations(code,branch_id,customer_id,check_in,check_out,status,quoted_total) VALUES(?,?,?,current_date-7,current_date-6,'CHECKED_OUT',100)",
+                "AUDIENCE-STAY-"+UUID.randomUUID().toString().substring(0,12),fixture[0],customer);
+        assertEquals("PROMOTION_CUSTOMER_SCOPE",preview.apply("FIRST_TIME_CUSTOMERS").path("code").asText());
+        assertEquals("PROMOTION_CUSTOMER_SCOPE",preview.apply("RETURNING_CUSTOMERS").path("code").asText());
+        assertTrue(preview.apply("FREQUENT_CUSTOMERS").path("valid").asBoolean(),"three completed stays are frequent");
+        jdbc.update("UPDATE hotel.customers SET vip=true WHERE id=?",customer);
+        assertTrue(preview.apply("VIP").path("valid").asBoolean());
+
+        for(var mode:List.of(BookingPlacement.PaymentMode.FULL,BookingPlacement.PaymentMode.DEPOSIT)){
+            var request=new BookingPlacement.Request(draft,new BookingPlacement.Guest("Zero Total Guest",email,"0901234567"),"",codes.get("ALL_CUSTOMERS"),mode);
+            var quote=json.readTree(mvc.perform(post("/api/v1/bookings/preview").header("Authorization",owner).contentType("application/json")
+                    .content(json.writeValueAsString(request))).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0))
+                    .andExpect(jsonPath("$.plannedAmount").value(0)).andReturn().getResponse().getContentAsString());
+            UUID key=UUID.randomUUID();String url="/api/v1/bookings/confirm";
+            String confirmation=json.writeValueAsString(Map.of("request",request,"quoteToken",quote.path("quoteToken").asText()));
+            String first=mvc.perform(post(url).header("Authorization",owner).header("Idempotency-Key",key.toString()).contentType("application/json").content(confirmation))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("CONFIRMED")).andReturn().getResponse().getContentAsString();
+            var receipt=json.readTree(first);long reservation=receipt.path("reservationId").asLong();
+            assertTrue(receipt.path("holdExpiresAt").isNull(),"zero-total confirmation has no temporary payment hold");
+            assertEquals(mode.name(),jdbc.queryForObject("SELECT booking_payment_mode FROM hotel.reservations WHERE id=?",String.class,reservation));
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.payments WHERE reservation_id=?",Integer.class,reservation));
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.payments WHERE reservation_id=? AND status IN ('PENDING','UNPAID')",Integer.class,reservation));
+            assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.promotion_usages WHERE reservation_id=?",Integer.class,reservation));
+            assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.booking_confirmation_requests WHERE reservation_id=?",Integer.class,reservation));
+            assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.booking_hold_requests WHERE reservation_id=? AND request_kind='CONFIRM'",Integer.class,reservation));
+            assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_name='reservations' AND entity_id=? AND action='CUSTOMER_BOOKING_CONFIRMED'",Integer.class,reservation));
+            String replay=mvc.perform(post(url).header("Authorization",owner).header("Idempotency-Key",key.toString()).contentType("application/json").content(confirmation))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+            assertEquals(first,replay,"same confirmation key returns the frozen receipt");
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.payments WHERE reservation_id=?",Integer.class,reservation),
+                    "replay does not create a payment for a zero-total reservation");
+        }
+    }
+
     private com.Hotel.Module_DatPhong.entity.ReservationChange.Target changeTarget(long type,LocalDate from,int nights) {
         return new com.Hotel.Module_DatPhong.entity.ReservationChange.Target(from,from.plusDays(nights),1,
                 List.of(new com.Hotel.Module_DatPhong.entity.ReservationChange.Item(type,1)));
@@ -2869,7 +3218,7 @@ class AccountBookingIntegrationTest {
     @Test
     void unpaidChangeReplacesNightsRefreshesHoldAndReplaysTheInitialHoldPayload() throws Exception {
         long[] fixture=stayFixture("Unpaid change",1);
-        jdbc.update("INSERT INTO hotel.room_cancellation_policies(room_type_id,free_before_hours,late_fee_percent) VALUES(?,48,50)",fixture[1]);
+        jdbc.update("UPDATE hotel.room_cancellation_policies SET free_before_hours=48,late_fee_percent=50 WHERE room_type_id=?",fixture[1]);
         registerAndVerify("change-unpaid@example.test");registerAndVerify("change-unpaid-other@example.test");
         String guest=loginBearer("change-unpaid@example.test"),other=loginBearer("change-unpaid-other@example.test");
         LocalDate from=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(5);
@@ -3120,7 +3469,7 @@ class AccountBookingIntegrationTest {
         long[] fixture=stayFixture("Cancellation refund",2);
         registerAndVerify("cancel-mixed@example.test");registerAndVerify("cancel-mixed-other@example.test");
         String guest=loginBearer("cancel-mixed@example.test"),other=loginBearer("cancel-mixed-other@example.test");
-        jdbc.update("INSERT INTO hotel.room_cancellation_policies(room_type_id,free_before_hours,late_fee_percent) VALUES(?,240,50)",fixture[1]);
+        jdbc.update("UPDATE hotel.room_cancellation_policies SET free_before_hours=240,late_fee_percent=50 WHERE room_type_id=?",fixture[1]);
         LocalDate from=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(5);
         String code=guestHold(guest,fixture[1],from,from.plusDays(2));
         long id=jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?",Long.class,code);
@@ -3216,6 +3565,7 @@ class AccountBookingIntegrationTest {
     @Test
     void cancellationRefusesStaleQuoteMissingPolicyAndDisabledMockBeforeAnyBusinessWrite() throws Exception {
         long[] fixture=stayFixture("Rejected cancellation",2);
+        jdbc.update("DELETE FROM hotel.room_cancellation_policies WHERE room_type_id=?",fixture[1]);
         registerAndVerify("cancel-reject@example.test");String guest=loginBearer("cancel-reject@example.test");
         LocalDate from=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(5);
         String missing=guestHold(guest,fixture[1],from,from.plusDays(1));
@@ -3250,7 +3600,7 @@ class AccountBookingIntegrationTest {
     void failedRefundRollsBackCancellationInventoryPromotionAuditAndNotification() throws Exception {
         long[] fixture=stayFixture("Cancellation rollback",1);
         registerAndVerify("cancel-rollback@example.test");String guest=loginBearer("cancel-rollback@example.test");
-        jdbc.update("INSERT INTO hotel.room_cancellation_policies(room_type_id,free_before_hours,late_fee_percent) VALUES(?,0,50)",fixture[1]);
+        jdbc.update("UPDATE hotel.room_cancellation_policies SET free_before_hours=0,late_fee_percent=50 WHERE room_type_id=?",fixture[1]);
         LocalDate from=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(5);
         String code=guestHold(guest,fixture[1],from,from.plusDays(1));
         long id=jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?",Long.class,code);
@@ -3333,8 +3683,66 @@ class AccountBookingIntegrationTest {
     }
 
     @Test
+    void reviewApiRequiresConfiguredContentPolicyAndSelectsOnlyPurchasedRoomTypes() throws Exception {
+        long[] f=stayFixture("Review API",1);
+        registerAndVerify("review-api-owner@example.test");String owner=loginBearer("review-api-owner@example.test");
+        var policy=applicationContext.getBean(com.Hotel.Module_DanhGia.config.ReviewPolicySettings.class);
+        policy.setMaxCommentCharacters(null);policy.setForbiddenTerms(null);
+        try {
+            LocalDate day=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(5);
+            String single=guestHold(owner,f[1],day,day.plusDays(1));
+            jdbc.update("UPDATE hotel.reservations SET status='CHECKED_OUT',check_in=current_date-2,check_out=current_date-1,hold_expires_at=NULL WHERE code=?",single);
+            String singleUrl="/api/v1/bookings/mine/"+single+"/review";
+            mvc.perform(post(singleUrl).header("Authorization",owner).contentType("application/json")
+                    .content("{\"score\":5,\"content\":\"Great stay\"}"))
+                    .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("REVIEW_POLICY_REQUIRED"));
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.reviews v JOIN hotel.reservations r ON r.id=v.reservation_id WHERE r.code=?",Integer.class,single));
+            policy.setMaxCommentCharacters(20);policy.setForbiddenTerms(List.of("badword"));
+            var singleReview=json.readTree(mvc.perform(post(singleUrl).header("Authorization",owner).contentType("application/json")
+                    .content("{\"score\":5,\"content\":\"Great stay\"}"))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.roomTypeId").value(f[1]))
+                    .andExpect(jsonPath("$.score").value(5)).andReturn().getResponse().getContentAsString());
+            mvc.perform(post(singleUrl).header("Authorization",owner).contentType("application/json")
+                    .content("{\"score\":4,\"content\":\"Duplicate\"}"))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REVIEW_ALREADY_EXISTS"));
+            mvc.perform(put(singleUrl).header("Authorization",owner).contentType("application/json")
+                    .content("{\"score\":4,\"content\":\"Edited\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(singleReview.path("id").asLong()))
+                    .andExpect(jsonPath("$.score").value(4)).andExpect(jsonPath("$.roomTypeId").value(f[1]));
+            mvc.perform(put(singleUrl).header("Authorization",owner).contentType("application/json")
+                    .content("{\"score\":4,\"content\":\"A very long review text\"}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REVIEW_TOO_LONG"));
+            mvc.perform(put(singleUrl).header("Authorization",owner).contentType("application/json")
+                    .content("{\"score\":4,\"content\":\"This has badword\"}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INAPPROPRIATE_REVIEW_CONTENT"));
+
+            long bookedType=jdbc.queryForObject("INSERT INTO hotel.room_types(branch_id,name,capacity,base_price) VALUES(?, 'Review booked type', 2, 100) RETURNING id",Long.class,f[0]);
+            long unbookedType=jdbc.queryForObject("INSERT INTO hotel.room_types(branch_id,name,capacity,base_price) VALUES(?, 'Review unbooked type', 2, 100) RETURNING id",Long.class,f[0]);
+            String multi=guestHold(owner,f[1],day,day.plusDays(1));
+            long multiReservation=jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?",Long.class,multi);
+            jdbc.update("UPDATE hotel.reservations SET status='CHECKED_OUT',check_in=current_date-2,check_out=current_date-1,hold_expires_at=NULL WHERE id=?",multiReservation);
+            jdbc.update("INSERT INTO hotel.reservation_details(reservation_id,room_type_id,quantity,nightly_average,subtotal) VALUES(?,?,1,100,100)",multiReservation,bookedType);
+            String multiUrl="/api/v1/bookings/mine/"+multi+"/review";
+            mvc.perform(post(multiUrl).header("Authorization",owner).contentType("application/json").content("{\"score\":5,\"content\":\"Nice\"}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REVIEW_ROOM_TYPE_REQUIRED"));
+            mvc.perform(post(multiUrl).header("Authorization",owner).contentType("application/json")
+                    .content("{\"roomTypeId\":"+unbookedType+",\"score\":5,\"content\":\"Nice\"}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ROOM_TYPE_NOT_BOOKED"));
+            var multiReview=json.readTree(mvc.perform(post(multiUrl).header("Authorization",owner).contentType("application/json")
+                    .content("{\"roomTypeId\":"+bookedType+",\"score\":5,\"content\":\"Nice\"}"))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.roomTypeId").value(bookedType))
+                    .andReturn().getResponse().getContentAsString());
+            assertEquals(3,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_name='reviews' AND entity_id IN (?,?) AND action IN ('CUSTOMER_REVIEW_CREATED','CUSTOMER_REVIEW_UPDATED')",Integer.class,
+                    singleReview.path("id").asLong(),multiReview.path("id").asLong()));
+        } finally {
+            policy.setMaxCommentCharacters(null);policy.setForbiddenTerms(null);
+        }
+    }
+
+    @Test
     void cancellationPreviewUsesBookedPolicyActualCollectionsAndOwnedReadOnlySnapshot() throws Exception {
         long[] fixture=stayFixture("Cancellation preview",3);
+        jdbc.update("DELETE FROM hotel.room_cancellation_policies WHERE room_type_id=?",fixture[1]);
         registerAndVerify("cancel-preview@example.test");registerAndVerify("cancel-preview-other@example.test");
         String owner=loginBearer("cancel-preview@example.test"),other=loginBearer("cancel-preview-other@example.test");
         LocalDate from=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(5);
@@ -3372,7 +3780,7 @@ class AccountBookingIntegrationTest {
         long[] fixture=stayFixture("Policy concurrent hold",2);
         registerAndVerify("policy-hold@example.test");String guest=loginBearer("policy-hold@example.test");
         String admin=linkedBearer("policy-hold-admin-login@example.test",fixtureUser("policy-hold-admin@example.test","!",role("ADMIN"),null));
-        jdbc.update("INSERT INTO hotel.room_cancellation_policies(room_type_id,free_before_hours,late_fee_percent) VALUES(?,48,50)",fixture[1]);
+        jdbc.update("UPDATE hotel.room_cancellation_policies SET free_before_hours=48,late_fee_percent=50 WHERE room_type_id=?",fixture[1]);
         LocalDate from=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(5);
         var held=new CountDownLatch(1);var release=new CountDownLatch(1);var pool=Executors.newFixedThreadPool(2);
         try {
@@ -3420,7 +3828,8 @@ class AccountBookingIntegrationTest {
                 .content("{\"freeBeforeHours\":72,\"lateFeePercent\":25}"))
                 .andExpect(status().isOk());
         mvc.perform(get("/api/v1/bookings/mine/"+old).header("Authorization",guest)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.rooms[0].cancellationPolicy").doesNotExist());
+                .andExpect(jsonPath("$.rooms[0].cancellationPolicy.freeBeforeHours").value(24))
+                .andExpect(jsonPath("$.rooms[0].cancellationPolicy.lateFeePercent").value(20));
         mvc.perform(get("/api/v1/bookings/mine/"+current).header("Authorization",guest)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.rooms[0].cancellationPolicy.freeBeforeHours").value(48))
                 .andExpect(jsonPath("$.rooms[0].cancellationPolicy.lateFeePercent").value(50));
@@ -4149,7 +4558,7 @@ class AccountBookingIntegrationTest {
                     jsonb_build_array(jsonb_build_object('room_type_id',?::bigint,'quantity',1)),?)
                 """,Long.class,customer,fixture[0],fixture[1],UUID.randomUUID().toString());
         long service=jdbc.queryForObject("""
-                INSERT INTO hotel.services(branch_id,category,name,current_price) VALUES(?,'Laundry','Laundry',25) RETURNING id
+                INSERT INTO hotel.services(branch_id,category,name,service_group,current_price) VALUES(?,'Laundry','Laundry','LAUNDRY',25) RETURNING id
                 """,Long.class,fixture[0]);
         String url="/api/reservations/"+reservation+"/services";
         String add="{\"serviceId\":"+service+",\"quantity\":2,\"note\":\"two items\"}";

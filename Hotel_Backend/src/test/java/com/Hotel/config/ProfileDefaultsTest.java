@@ -79,7 +79,7 @@ class ProfileDefaultsTest {
     }
 
     @Test
-    void legacyExpiryDoesNotWriteInReportOnlyMode() {
+    void legacyExpiryNeverWritesInAnySchemaMode() {
         var reservations=org.mockito.Mockito.mock(com.Hotel.Module_DatPhong.repository.ReservationRepository.class);
         var service=new com.Hotel.Module_DatPhong.service.BookingService(
                 org.mockito.Mockito.mock(org.redisson.api.RedissonClient.class),reservations,
@@ -89,7 +89,7 @@ class ProfileDefaultsTest {
         org.mockito.Mockito.verifyNoInteractions(reservations);
         org.springframework.test.util.ReflectionTestUtils.setField(service,"schemaMode","operational");
         service.cleanUpExpiredReservations();
-        org.mockito.Mockito.verify(reservations).cancelExpiredReservations(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.verifyNoInteractions(reservations);
     }
 
     @Test

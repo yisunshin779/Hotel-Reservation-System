@@ -12,11 +12,13 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
+import org.flywaydb.core.Flyway;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.*;
 import org.springframework.test.web.servlet.MockMvc;
@@ -50,18 +52,26 @@ class PaymentIntegrationTest {
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) throws Exception {
         r.add("spring.datasource.url",()->PG.getJdbcUrl("postgres","postgres"));
         r.add("spring.datasource.username",()->"postgres"); r.add("spring.datasource.password",()->"");
-        // Built before the context starts: an operational start-up requires the Payment and Checkout tables.
-        var jdbc=new JdbcTemplate(PG.getPostgresDatabase());
-        for(String file:List.of("01_schema.sql","02_operations.sql","05_checkin_checkout.sql","06_stay_contracts.sql","07_payment.sql","07_payment.sql","08_invoice_adjustments.sql"))
+        // Build the V8 operational baseline before startup, then bring it to the current schema contract.
+        var dataSource = new DriverManagerDataSource(PG.getJdbcUrl("postgres", "postgres"), "postgres", "");
+        var jdbc=new JdbcTemplate(dataSource);
+        for(String file:List.of("01_schema.sql","02_operations.sql","05_checkin_checkout.sql","06_stay_contracts.sql","07_payment.sql","08_invoice_adjustments.sql"))
             jdbc.execute(Files.readString(Path.of("../Hotel_Database/sql",file)));
-        // V12 is applied on top of the delivered scripts, as Flyway does after baseline 8.
-        try(var sql=PaymentIntegrationTest.class.getResourceAsStream("/db/migration/V12__payment_expiry_and_outbox.sql")) {
-            jdbc.execute(new String(sql.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
-        }
+        var flyway = Flyway.configure().dataSource(dataSource).schemas("hotel").baselineVersion("8").load();
+        flyway.baseline();
+        flyway.migrate();
     }
     @AfterAll static void close() throws Exception { PG.close(); }
+    private void resetFixtureData() {
+        jdbc.execute("DO $cleanup$ DECLARE t record; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='hotel' LOOP EXECUTE format('ALTER TABLE hotel.%I DISABLE TRIGGER USER', t.tablename); END LOOP; END; $cleanup$");
+        try {
+            jdbc.execute("TRUNCATE hotel.branches,hotel.roles,hotel.customers,hotel.promotions RESTART IDENTITY CASCADE");
+        } finally {
+            jdbc.execute("DO $cleanup$ DECLARE t record; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='hotel' LOOP EXECUTE format('ALTER TABLE hotel.%I ENABLE TRIGGER USER', t.tablename); END LOOP; END; $cleanup$");
+        }
+    }
     @BeforeEach void fixture() {
-        jdbc.execute("TRUNCATE hotel.branches,hotel.roles,hotel.customers,hotel.promotions RESTART IDENTITY CASCADE");
+        resetFixtureData();
         jdbc.update("INSERT INTO hotel.branches(name,address,city) VALUES('One','One','One'),('Two','Two','Two')");
         jdbc.update("INSERT INTO hotel.roles(code,name) VALUES('GUEST','Guest'),('RECEPTIONIST','Staff')");
         jdbc.update("INSERT INTO hotel.users(email,full_name,password_hash,role_id,branch_id) VALUES('guest@test','Guest',?,1,NULL),('other@test','Other',?,1,NULL),('staff@test','Staff',?,2,1),('staff2@test','Staff2',?,2,2)",HASH,HASH,HASH,HASH);
@@ -187,7 +197,7 @@ class PaymentIntegrationTest {
     }
     @Test void cashObligationIsSharedWithCheckoutWithoutCreatingAnotherPayment() {
         long id=reservation(); var cash=select(id,PaymentMethod.CASH,PaymentPlan.FULL);
-        var staff=new Receptionist(3,1,"RECEPTIONIST");
+        var staff=new Receptionist(3,1L,"RECEPTIONIST");
         checkin.confirm(id,List.of(1L),null,new StayGuest("Occupant","AB123456",null),staff);
         checkout.payment(id,new BigDecimal("200"),"CASH",cash.intent().obligationKey(),staff);
         payments.collectCash(id,cash.intent().id(),new CashCollectionRequest(true),identities.find("staff@test"));
@@ -198,7 +208,7 @@ class PaymentIntegrationTest {
     }
     @Test void cashCollectedDuringStayCanBeReplayedByCheckout() {
         long id=reservation(); var cash=select(id,PaymentMethod.CASH,PaymentPlan.FULL);
-        var staff=new Receptionist(3,1,"RECEPTIONIST");
+        var staff=new Receptionist(3,1L,"RECEPTIONIST");
         checkin.confirm(id,List.of(1L),null,new StayGuest("Occupant","AB123456",null),staff);
         payments.collectCash(id,cash.intent().id(),new CashCollectionRequest(true),identities.find("staff@test"));
         checkout.payment(id,new BigDecimal("200"),"CASH",cash.intent().obligationKey(),staff);
@@ -453,7 +463,7 @@ class PaymentIntegrationTest {
     @Test void invoiceDeliveryIsSentAfterCheckout() {
         long id=reservation(); var cash=select(id,PaymentMethod.CASH,PaymentPlan.FULL);
         payments.collectCash(id,cash.intent().id(),new CashCollectionRequest(true),identities.find("staff@test"));
-        var staff=new Receptionist(3,1,"RECEPTIONIST");
+        var staff=new Receptionist(3,1L,"RECEPTIONIST");
         checkin.confirm(id,List.of(1L),null,new StayGuest("Guest","ID-1",null),staff);
         checkout.confirm(id,staff);
         long invoice=jdbc.queryForObject("SELECT id FROM hotel.invoices WHERE reservation_id=?",Long.class,id);
@@ -472,7 +482,8 @@ class PaymentIntegrationTest {
     private long snapshot() {
         return jdbc.queryForObject("""
             SELECT (SELECT count(*) FROM hotel.payments)*1000000+(SELECT count(*) FROM hotel.payment_intents)*10000
-                  +(SELECT count(*) FROM hotel.audit_logs)*100+(SELECT count(*) FROM hotel.booking_confirmation_requests)
+                  +(SELECT count(*) FROM hotel.audit_logs WHERE entity_name IS DISTINCT FROM 'authentication')*100
+                  +(SELECT count(*) FROM hotel.booking_confirmation_requests)
                   +(SELECT count(*) FROM hotel.refunds)*7+(SELECT coalesce(sum(version),0) FROM hotel.reservations)*13
             """,Long.class);
     }
@@ -492,7 +503,7 @@ class PaymentIntegrationTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MOCK_PAYMENT_DISABLED"));
             mvc.perform(post(url(history)+"/"+oldQr.intent().id()+"/cancel").with(guestBasic))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MOCK_PAYMENT_DISABLED"));
-            assertEquals(before,snapshot(),"no payment, intent, audit, outbox, refund or reservation change");
+            assertEquals(before,snapshot(),"no payment, intent, business audit, outbox, refund or reservation change");
             assertEquals("PENDING_PAYMENT",state(id)); assertEquals("PENDING_PAYMENT",state(history));
             assertEquals("ACTIVE",intentState(oldQr.intent().id())); assertEquals("PENDING",paymentStatus(oldQr.intent().id()));
             // Historical simulated data stays readable.
@@ -503,7 +514,7 @@ class PaymentIntegrationTest {
             var cash=select(id,PaymentMethod.CASH,PaymentPlan.FULL);
             assertEquals("CONFIRMED",cash.reservationStatus());
             payments.collectCash(id,cash.intent().id(),new CashCollectionRequest(true),identities.find("staff@test"));
-            var staff=new Receptionist(3,1,"RECEPTIONIST");
+            var staff=new Receptionist(3,1L,"RECEPTIONIST");
             checkin.confirm(id,List.of(1L),null,new StayGuest("Occupant","AB123456",null),staff);
             long paymentId=jdbc.queryForObject("SELECT id FROM hotel.payments WHERE reservation_id=? AND status='PAID'",Long.class,id);
             long ledger=snapshot();

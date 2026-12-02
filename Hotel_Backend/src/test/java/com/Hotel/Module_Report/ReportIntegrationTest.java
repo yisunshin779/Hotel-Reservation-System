@@ -4,9 +4,7 @@ import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -26,7 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // A reports-only database (01_schema.sql + fixture), as in the report-demo profile.
 @SpringBootTest(properties = {"spring.jpa.hibernate.ddl-auto=none", "hotel.payment.expiry-enabled=false",
-    "hotel.schema.mode=report-only"})
+    "hotel.schema.mode=report-only", "hotel.booking.canonical-enabled=false"})
 @AutoConfigureMockMvc
 @Transactional
 @Sql("/report-fixture.sql")
@@ -63,14 +61,12 @@ class ReportIntegrationTest {
         registry.add("spring.datasource.url", () -> POSTGRES.getJdbcUrl("postgres", "postgres"));
         registry.add("spring.datasource.username", () -> "postgres");
         registry.add("spring.datasource.password", () -> "");
-    }
-
-    @BeforeAll
-    static void schema(@Autowired DataSource datasource) throws Exception {
-        // Execute the actual delivered schema, not a reduced imitation of production tables.
-        String sql = Files.readString(Path.of("../Hotel_Database/sql/01_schema.sql"));
-        try (var connection = datasource.getConnection(); var statement = connection.createStatement()) {
-            statement.execute(sql);
+        // Prepare the reports-only V8 schema before the application context runs its compatibility check.
+        try {
+            var jdbc = new JdbcTemplate(POSTGRES.getPostgresDatabase());
+            jdbc.execute(Files.readString(Path.of("../Hotel_Database/sql/01_schema.sql")));
+        } catch (IOException ex) {
+            throw new ExceptionInInitializerError(ex);
         }
     }
 

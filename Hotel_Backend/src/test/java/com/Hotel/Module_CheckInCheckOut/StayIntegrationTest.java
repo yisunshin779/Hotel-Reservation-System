@@ -5,8 +5,9 @@ import com.Hotel.Module_CheckInCheckOut.service.*;
 import com.Hotel.Module_CheckInCheckOut.entity.*;
 import com.Hotel.Module_CheckInCheckOut.repository.StayRepository;
 import com.Hotel.Module_CheckInCheckOut.dto.*;
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,17 +23,16 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** Intentionally gated: this suite rebuilds ONLY a dedicated disposable database. */
-@EnabledIfEnvironmentVariable(named="HOTEL_TEST_DB_URL",matches="jdbc:postgresql://[^/]+/hotel_lifecycle_test")
 @SpringBootTest(classes=HotelSystem.class,properties={
-    "spring.datasource.url=${HOTEL_TEST_DB_URL}","spring.datasource.username=${HOTEL_TEST_DB_USER:hotel_test}",
-    "spring.datasource.password=","spring.datasource.hikari.maximum-pool-size=8","hotel.payment.expiry-enabled=false","spring.jpa.hibernate.ddl-auto=none","debug=false","logging.level.root=WARN"})
+    "spring.datasource.hikari.maximum-pool-size=8","hotel.payment.expiry-enabled=false","spring.jpa.hibernate.ddl-auto=none","debug=false","logging.level.root=WARN"})
 @AutoConfigureMockMvc
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class StayIntegrationTest {
     // Booking infrastructure has separate Redis and legacy JPA tables.
     @org.springframework.boot.test.mock.mockito.MockBean org.redisson.api.RedissonClient redissonClient;
     @org.springframework.boot.test.mock.mockito.MockBean com.Hotel.Module_DatPhong.service.BookingService bookingService;
+
+    private static final EmbeddedPostgres PG = startPostgres();
 
     @Autowired JdbcTemplate jdbc;
     @Autowired CheckInService checkin;
@@ -44,7 +44,7 @@ class StayIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired PlatformTransactionManager transactionManager;
     private static final String STAFF_HASH = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("test-password");
-    private final Receptionist actor=new Receptionist(1,1,"RECEPTIONIST");
+    private final Receptionist actor=new Receptionist(1,1L,"RECEPTIONIST");
     private BigDecimal n(String v) { return new BigDecimal(v); }
     private CheckInResultDTO checkIn(long id, List<Long> rooms, String identity, Receptionist staff) {
         return checkin.confirm(id,rooms,null,new StayGuest("Occupant",identity,null),staff);
@@ -56,23 +56,37 @@ class StayIntegrationTest {
      */
     @org.springframework.test.context.DynamicPropertySource
     static void freshSchemaBeforeContext(org.springframework.test.context.DynamicPropertyRegistry registry) throws Exception {
-        String url = System.getenv("HOTEL_TEST_DB_URL");
-        if (url == null || !url.endsWith("/hotel_lifecycle_test")) return;
-        String user = System.getenv().getOrDefault("HOTEL_TEST_DB_USER", "hotel_test");
-        // Rebuilt before Spring starts: the layout left by an earlier run is dropped, and an operational start-up
-        // requires the Payment and Checkout tables. Same layout as Flyway V8 plus V12.
-        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(
-                new org.springframework.jdbc.datasource.DriverManagerDataSource(url, user, ""));
+        registry.add("spring.datasource.url", () -> PG.getJdbcUrl("postgres", "postgres"));
+        registry.add("spring.datasource.username", () -> "postgres");
+        registry.add("spring.datasource.password", () -> "");
+        // Build an isolated V8 baseline before Spring's schema gate, then apply the full current migration chain.
+        var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                PG.getJdbcUrl("postgres", "postgres"), "postgres", "");
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
         jdbc.execute("DROP SCHEMA IF EXISTS hotel CASCADE");
         for (String file: List.of("01_schema.sql","02_operations.sql","05_checkin_checkout.sql","06_stay_contracts.sql","07_payment.sql","08_invoice_adjustments.sql"))
             jdbc.execute(Files.readString(Path.of("../Hotel_Database/sql",file)));
-        jdbc.execute(Files.readString(Path.of("src/main/resources/db/migration/V12__payment_expiry_and_outbox.sql")));
+        var flyway = Flyway.configure().dataSource(dataSource).schemas("hotel").baselineVersion("8").load();
+        flyway.baseline();
+        flyway.migrate();
     }
-    @BeforeAll void schema() {
-        assertTrue(System.getenv("HOTEL_TEST_DB_URL").endsWith("/hotel_lifecycle_test"));
+    private static EmbeddedPostgres startPostgres() {
+        try { return EmbeddedPostgres.builder().setPort(0).start(); }
+        catch (Exception e) { throw new ExceptionInInitializerError(e); }
+    }
+    @AfterAll static void closePostgres() throws Exception {
+        PG.close();
+    }
+    private void resetFixtureData() {
+        jdbc.execute("DO $cleanup$ DECLARE t record; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='hotel' LOOP EXECUTE format('ALTER TABLE hotel.%I DISABLE TRIGGER USER', t.tablename); END LOOP; END; $cleanup$");
+        try {
+            jdbc.execute("TRUNCATE hotel.branches,hotel.roles,hotel.customers,hotel.promotions RESTART IDENTITY CASCADE");
+        } finally {
+            jdbc.execute("DO $cleanup$ DECLARE t record; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='hotel' LOOP EXECUTE format('ALTER TABLE hotel.%I ENABLE TRIGGER USER', t.tablename); END LOOP; END; $cleanup$");
+        }
     }
     @BeforeEach void fixture() {
-        jdbc.execute("TRUNCATE hotel.branches,hotel.roles,hotel.customers,hotel.promotions RESTART IDENTITY CASCADE");
+        resetFixtureData();
         jdbc.update("INSERT INTO hotel.branches(name,address,city) VALUES('Test','Test','Test'),('Other','Other','Other')");
         jdbc.update("INSERT INTO hotel.roles(code,name) VALUES('RECEPTIONIST','Lễ tân'),('GUEST','Khách')");
         jdbc.update("INSERT INTO hotel.users(email,full_name,password_hash,role_id,branch_id) VALUES('staff@example.test','Staff',?,1,1)", STAFF_HASH);
@@ -100,7 +114,7 @@ class StayIntegrationTest {
         assertEquals("OCCUPIED",checked.rooms().get(0).occupancy());
         jdbc.update("UPDATE hotel.room_types SET base_price=99999 WHERE id=1");
         jdbc.update("UPDATE hotel.reservations SET discount_amount=20,quoted_total=380 WHERE id=?",id);
-        jdbc.update("INSERT INTO hotel.services(branch_id,category,name,current_price) VALUES(1,'Minibar','Water',25)");
+        jdbc.update("INSERT INTO hotel.services(branch_id,category,name,service_group,current_price) VALUES(1,'Minibar','Water','MINIBAR',25)");
         jdbc.update("INSERT INTO hotel.service_usages(reservation_id,service_id,quantity,unit_price) VALUES(?,1,1,25)",id);
         jdbc.update("UPDATE hotel.services SET current_price=999 WHERE id=1");
         jdbc.update("INSERT INTO hotel.extra_charges(reservation_id,description,amount) VALUES(?,'Extra',10)",id);
@@ -173,8 +187,8 @@ class StayIntegrationTest {
     }
     @Test void rejectsCrossBranchAndNonReceptionistAndRequiresTrustedPrincipal() throws Exception {
         long id=booking(1);
-        assertThrows(StayException.class,() -> checkin.available(id,new Receptionist(1,2,"RECEPTIONIST")));
-        assertThrows(StayException.class,() -> checkout.preview(id,new Receptionist(1,1,"GUEST")));
+        assertThrows(StayException.class,() -> checkin.available(id,new Receptionist(1,2L,"RECEPTIONIST")));
+        assertThrows(StayException.class,() -> checkout.preview(id,new Receptionist(1,1L,"GUEST")));
         mvc.perform(get("/api/reservations/"+id+"/checkin/available-rooms")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/reservations/"+id+"/checkin/available-rooms").header("X-User-Id","1").header("X-Role","RECEPTIONIST"))
             .andExpect(status().isUnauthorized());
@@ -234,7 +248,7 @@ class StayIntegrationTest {
     @Test void concurrentCheckoutAndServiceWriteCannotProduceAnUnbilledService() throws Exception {
         long id=booking(1); checkIn(id,List.of(1L),"AB123456",actor);
         checkout.payment(id,n("200"),"CASH","CHECKOUT-KEY",actor);
-        jdbc.update("INSERT INTO hotel.services(branch_id,category,name,current_price) VALUES(1,'Test','Test',25)");
+        jdbc.update("INSERT INTO hotel.services(branch_id,category,name,service_group,current_price) VALUES(1,'Test','Test','OTHER',25)");
         ExecutorService pool=Executors.newFixedThreadPool(2);
         CountDownLatch closed=new CountDownLatch(1),release=new CountDownLatch(1);
         try {
@@ -440,7 +454,7 @@ class StayIntegrationTest {
         jdbc.update("INSERT INTO hotel.room_maintenance(room_id,starts_on,ends_on,reason) SELECT 4,check_in,check_out,'Repair' FROM hotel.reservations WHERE id=?",id);
         assertTrue(changes.options(id,1,RoomChangeReason.UPGRADE,actor).stream().noneMatch(x->x.room().roomId()==4));
         assertThrows(StayException.class,()->changes.change(id,1,4,RoomChangeReason.UPGRADE,n("3798"),actor));
-        jdbc.update("DELETE FROM hotel.room_maintenance");
+        jdbc.update("UPDATE hotel.room_maintenance SET active=false,closed_at=clock_timestamp(),closed_by=1,close_kind='EARLY',version=version+1 WHERE reason='Repair'");
         long other=booking(1);
         jdbc.update("UPDATE hotel.reservation_details SET room_type_id=2 WHERE reservation_id=?",other);
         jdbc.update("UPDATE hotel.reservation_nights SET room_type_id=2 WHERE reservation_detail_id IN(SELECT id FROM hotel.reservation_details WHERE reservation_id=?)",other);
@@ -564,7 +578,7 @@ class StayIntegrationTest {
         mvc.perform(get("/api/reservations/"+id+"/checkin/available-rooms?floor=3&viewDirection=SEA").with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic("staff@example.test", "test-password")))
             .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].roomId").value(2));
         checkIn(id,List.of(1L),"AB123456",actor);
-        assertThrows(StayException.class,()->changes.options(id,1,RoomChangeReason.UPGRADE,new Receptionist(1,2,"RECEPTIONIST")));
+        assertThrows(StayException.class,()->changes.options(id,1,RoomChangeReason.UPGRADE,new Receptionist(1,2L,"RECEPTIONIST")));
         mvc.perform(post("/api/reservations/"+id+"/checkout/refunds").contentType("application/json")
             .content("{\"paymentId\":1,\"amount\":1,\"method\":\"CASH\",\"idempotencyKey\":\"NOT-AUTHENTICATED\",\"reason\":\"Reason\"}"))
             .andExpect(status().isUnauthorized());
