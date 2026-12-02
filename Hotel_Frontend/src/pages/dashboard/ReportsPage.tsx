@@ -45,6 +45,12 @@ function format(value: unknown, key = '') {
     (rateKeys.has(key) ? '%' : countKeys.has(key) ? '' : ' ₫')
 }
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+function maxRangeEnd(from: string) {
+  const [year, month, day] = from.split('-').map(Number)
+  if (!year || !month || !day) return from
+  const lastDay = new Date(Date.UTC(year + 1, month, 0)).getUTCDate()
+  return `${year + 1}-${String(month).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`
+}
 function credentials(email: string, password: string) {
   return 'Basic ' + btoa(String.fromCharCode(...new TextEncoder().encode(email + ':' + password)))
 }
@@ -156,8 +162,14 @@ export default function ReportsPage() {
       <form className="report-filters" onSubmit={load}>
         <label>Loại báo cáo<select value={type} onChange={e => { const next = e.target.value as ReportType; setType(next); setView(next === 'promotions' ? 'promotions' : 'by-period') }}>{Object.entries(titles).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select></label>
         <label>Cách xem<select value={view} onChange={e => setView(e.target.value)}><option value="by-period">Theo thời gian</option><option value="by-branch">Theo chi nhánh</option>{type === 'promotions' && <option value="promotions">Theo khuyến mãi</option>}</select></label>
-        <label>Từ ngày<input type="date" required value={from} onChange={e => setFrom(e.target.value)} /></label>
-        <label>Đến ngày<input type="date" required min={from} value={to} onChange={e => setTo(e.target.value)} /></label>
+        <label>Từ ngày<input type="date" required value={from} onChange={e => {
+          const next = e.target.value
+          const max = maxRangeEnd(next)
+          setFrom(next)
+          if (to < next) setTo(next)
+          else if (to > max) setTo(max)
+        }} /></label>
+        <label>Đến ngày<input type="date" required min={from} max={maxRangeEnd(from)} value={to} onChange={e => setTo(e.target.value)} /></label>
         <label>Nhóm thời gian<select value={groupBy} onChange={e => setGroupBy(e.target.value)} disabled={view !== 'by-period'}><option value="DAY">Ngày</option><option value="WEEK">Tuần</option><option value="MONTH">Tháng</option></select></label>
         <label>Chi nhánh<select multiple aria-label="Chi nhánh" value={branches} onChange={e => { setBranches(Array.from(e.target.selectedOptions, option => option.value)); setRoomTypes([]) }}>{options.branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select><small>Bỏ chọn để xem toàn bộ phạm vi được phép.</small></label>
         <label>Loại phòng<select multiple aria-label="Loại phòng" value={roomTypes} onChange={e => setRoomTypes(Array.from(e.target.selectedOptions, option => option.value))}>{visibleTypes.map(room => <option key={room.id} value={room.id}>{options.branches.find(branch => branch.id === room.branchId)?.name} · {room.name}</option>)}</select><small>Bỏ chọn để xem mọi loại phòng.</small></label>
