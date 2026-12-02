@@ -107,11 +107,13 @@ public class ReportService {
     }
     private boolean hasData(ReportType type,Map<String,BigDecimal> values) {
         return switch(type) {
-            case REVENUE -> values.get("closedInvoiceCount").add(values.get("refundCount")).signum()>0;
+            case REVENUE -> values.get("closedInvoiceCount").add(values.get("refundCount"))
+                    .add(values.get("adjustmentCount")).signum()>0;
             case OCCUPANCY -> values.get("soldRoomNights").add(values.get("availableRoomNights")).signum()>0;
             case RESERVATIONS -> values.get("totalReservations").signum()>0;
             case PROMOTIONS -> values.get("usageCount").add(values.get("reversedUsageCount"))
-                    .add(values.get("closedInvoiceCount")).add(values.get("refundCount")).signum()>0;
+                    .add(values.get("closedInvoiceCount")).add(values.get("refundCount"))
+                    .add(values.get("adjustmentCount")).signum()>0;
         };
     }
 }

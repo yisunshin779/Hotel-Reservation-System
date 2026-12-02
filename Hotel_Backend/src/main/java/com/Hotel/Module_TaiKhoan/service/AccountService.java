@@ -161,6 +161,10 @@ public class AccountService {
             audit(actorId,target.getId(),"ACCOUNT_ROLE_CHANGED","vai_tro",oldRole,newRole);
             return AccountProfileResponseDTO.fromEntity(saved);
         }
+        if(List.of("ROLE_RECEPTIONIST","ROLE_HOUSEKEEPING").contains(newRole))
+            throw new AccountConflictException("STAFF_LINK_REQUIRED","A branch-scoped staff role requires a linked hotel.users staff profile; provision the employee before changing this account role.");
+        if(requestedBranch!=null)
+            throw new AccountConflictException("BRANCH_SCOPE_REQUIRES_STAFF_LINK","A branch can only be assigned to a linked hotel.users staff profile.");
         if(newRole.equals(target.getVaiTro()))return AccountProfileResponseDTO.fromEntity(target);
         if(ADMIN.equals(target.getVaiTro())&&ACTIVE.equals(target.getTrangThai()))requireAnotherActiveAdmin(target.getId());
         String before=target.getVaiTro();target.setVaiTro(newRole);target.revokeTokens();

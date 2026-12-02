@@ -1,8 +1,9 @@
 -- #15 Read-only reconciliation of revenue report totals against invoice adjustments.
 -- Run on a restored copy: psql -v from=2026-10-01 -v to=2026-11-01 -f 15_report_adjustment_reconciliation.sql
--- The revenue report (ReportRepository.MONEY_EVENTS) counts CLOSED invoices by closed_at and DONE refunds
--- by completed_at, in Asia/Ho_Chi_Minh days. It does not read hotel.invoice_adjustments.
--- Nothing here changes data. The questions to settle before changing the report are listed at the end.
+-- The revenue report (ReportRepository.MONEY_EVENTS) counts CLOSED invoices by closed_at, DONE refunds
+-- by completed_at, and separate signed invoice adjustments by issued_at in Asia/Ho_Chi_Minh days.
+-- Adjustment totals are not folded into netRevenue; this read-only query helps reconcile the separate metric.
+-- Nothing here changes data. The questions at the end are historical and are resolved by D-2026-12-02-12.
 BEGIN READ ONLY;
 \if :{?from}
 \else
@@ -46,7 +47,8 @@ FULL JOIN adjustments_issued x ON x.branch_id = r.branch_id AND x.day = r.day
 LEFT JOIN adjustments_by_close_day c ON c.branch_id = coalesce(r.branch_id, x.branch_id) AND c.day = coalesce(r.day, x.day)
 ORDER BY 1, 2;
 
--- 2. Adjusted invoices that also have refunds: candidates for double counting if both reduce revenue.
+-- 2. Adjusted invoices that also have refunds. The report keeps adjustments separate from netRevenue,
+-- so this result is a reconciliation aid and does not imply that either record should be removed.
 SELECT a.invoice_id, a.adjustment_number, a.total AS adjustment_delta, a.issued_at,
        f.id AS refund_id, f.amount AS refund_amount, f.status AS refund_status, f.completed_at, f.reason
 FROM hotel.invoice_adjustments a
@@ -66,10 +68,6 @@ FROM hotel.invoice_adjustments a, jsonb_array_elements(a.lines) line
 GROUP BY 1 ORDER BY 1;
 COMMIT;
 
--- Questions to settle before the report reads adjustments:
---  a. Recognition day: issued_at of the adjustment, or closed_at of the original invoice (restating a closed day)?
---  b. Sign and columns: is a negative EXTRA line a revenue reduction in extrasAmount, or a separate adjustment column?
---  c. Tax: are adjustment amounts tax-inclusive, and must taxAmount be recomputed?
---  d. Branch: always the reservation's branch, also when the adjustment is issued by another branch's Admin?
---  e. Refund interplay: when an adjustment reduces the invoice and a refund returns the same money, which one
---     reduces revenue so the amount is not deducted twice?
+-- Decisions in D-2026-12-02-12: use issued_at; preserve the signed total in adjustmentTotal; do not
+-- recompute tax or move the original invoice's category totals; attribute to the reservation branch and
+-- original promotion; keep adjustmentTotal outside netRevenue, which remains invoiceTotal-refundTotal.

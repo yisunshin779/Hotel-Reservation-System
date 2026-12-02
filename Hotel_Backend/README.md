@@ -46,7 +46,7 @@ số phòng/trạng thái/version. `POST /api/v1/management/branches` và `PUT /
 Chỉ Admin chuỗi được thao tác; service kiểm tra lại danh tính và quyền trong giao dịch qua module tài khoản.
 Tên chuẩn hóa khoảng trắng/hoa thường phải duy nhất, cập nhật tên chính nó hợp lệ. Lỗi theo trường trả errors;
 phiên bản cũ trả 409 `STALE_BRANCH_VERSION`. Tạo/sửa ghi audit trước/sau, không sửa trạng thái hoạt động.
-Ngưng hoạt động OC-30.02 đang chờ quyết định về đơn đã check-in từ ngày trước; chưa có endpoint ngưng.
+OC-30.02 đã có `POST /api/v1/management/branches/{id}/deactivate` với expectedVersion. Đây là ngưng mềm; chặn khi chi nhánh còn CHECKED_IN hoặc đơn CONFIRMED/PENDING_PAYMENT còn hạn có ngày nhận từ hôm nay theo múi giờ chi nhánh. Trigger V35 đồng bộ việc tạo đơn với ngưng chi nhánh; giữ lịch sử và không ghi audit lặp.
 
 UC20.02 V22 đã có xử lý tự động theo báo cáo. `HOTEL_NO_SHOW_ENABLED=true` mặc định; job chỉ chạy khi
 schema ở chế độ operational và `HOTEL_CANONICAL_BOOKING_ENABLED=true`. Có thể đặt `HOTEL_NO_SHOW_ENABLED=false`
@@ -58,30 +58,15 @@ Hoàn CASH chờ lễ tân, MOCK giả lập ngay; kết quả no-show giữ b�
 lịch sử hoàn; `POST /api/v1/reception/reservations/{code}/no-show/restore` đã kiểm tra tồn rồi khôi phục trạng thái.
 Không cấu hình mức phí khác vì báo cáo chỉ nêu chính sách mặc định đêm đầu.
 
-UC20.01 đang triển khai qua V21: `PUT /api/reservations/{id}/arrival-deadline` nhận
-`{deadline,expectedVersion,reason?}`, dành cho lễ tân đúng chi nhánh. `deadline` là thời điểm ISO có múi giờ.
-Đơn phải CONFIRMED, chưa check-in; giá trị chưa cấu hình dùng 23:59 ngày nhận theo múi giờ chi nhánh.
-Ghi thay đổi dưới khóa đơn, tăng version và audit; request cũ trả 409. D05 đã chốt: hạn mới phải sau hạn cũ,
-còn ở tương lai và trước giờ checkout theo múi giờ chi nhánh; `ArrivalDeadlineService` kiểm tra đủ các điều kiện.
-Các API và job UC20 đã có; compile gần nhất thành công, chưa chạy test trong lượt cập nhật này.
+UC20.01 đã có `PUT /api/reservations/{id}/arrival-deadline` nhận `{deadline,expectedVersion,reason?}`, dành cho lễ tân đúng chi nhánh. `deadline` là thời điểm ISO có múi giờ; mặc định là 23:59 ngày nhận theo múi giờ chi nhánh. Theo D05, hạn mới phải sau hạn cũ, còn trong tương lai và trước giờ checkout chi nhánh. Service tăng version và audit; chưa chạy test trong lượt cập nhật này.
 
-UC07 V20 đang triển khai: `POST /api/v1/bookings/preview` nhận Request gồm `draft,guest,specialRequests,promotionCode,paymentMode`.
-`guest` gồm `fullName,email,phone`; `paymentMode` là `FULL`, `DEPOSIT` hoặc `PAY_AT_HOTEL`.
-`POST /api/v1/bookings/confirm` nhận `{request,quoteToken}` từ preview và header UUID `Idempotency-Key`.
-Xác nhận kiểm tra lại tồn/giá/mã trong giao dịch; không tự bỏ mã hết lượt hoặc tự chấp nhận giá mới.
-PAY_AT_HOTEL xác nhận ngay, chưa có khoản thực thu; FULL/DEPOSIT tạo giữ chỗ 15 phút để chuyển UC08.
-Thông tin người ở tách khỏi hồ sơ tài khoản và bước xác minh giấy tờ tại check-in. Chưa kết luận UC07 hoàn tất;
-đang kiểm thử các nhánh và hồi quy V20.
+UC07 canonical dùng `POST /api/v1/bookings/preview` với `{draft,guest,specialRequests,promotionCode,paymentMode}` và `/confirm` với `{request,quoteToken}` cùng UUID `Idempotency-Key`. Preview/confirm cùng tính giá, tồn và audience khuyến mãi; xác nhận kiểm tra lại snapshot trong giao dịch. `PAY_AT_HOTEL` xác nhận ngay; `FULL`/`DEPOSIT` tổng dương giữ chỗ 15 phút để thanh toán UC08; tổng sau giảm bằng 0 xác nhận ngay, không tạo Payment hoặc hold theo D-2026-12-02-09. Người ở tách khỏi hồ sơ và xác minh giấy tờ UC16.
 
-UC07 đang bổ sung: `POST /api/v1/bookings/promotion-preview` nhận `{draft,promotionCode}`, trong đó draft gồm
-`branchId,checkIn,checkOut,guestCount,items:[{roomTypeId,quantity}]`. Yêu cầu Bearer khách có hồ sơ liên kết.
-API chỉ đọc, trả subtotal và promotion gồm valid/code/message/discount/total. Mã sai giữ nguyên giá trước giảm;
-bỏ mã trả giá gốc. V20 thêm phạm vi loại phòng của mã (không có dòng phạm vi nghĩa là mọi loại), thông tin
-liên hệ người ở và nền request xác nhận. Phần xác nhận đặt phòng đầy đủ đang triển khai; chưa kết luận UC07 hoàn tất.
+UC07/UC25 hỗ trợ `customerScope`: `ALL_CUSTOMERS`, `FIRST_TIME_CUSTOMERS` (0 đơn CHECKED_OUT), `RETURNING_CUSTOMERS` (1–2), `FREQUENT_CUSTOMERS` (từ 3), `VIP` (`customers.vip=true`). V35 lưu audience; preview và confirm dùng cùng điều kiện, mã đã sử dụng không đổi audience. `/api/v1/bookings/promotion-preview` là API chỉ đọc, không giữ tồn hoặc lượt mã.
 
 ### Bổ sung theo báo cáo BTL ngày 01/12/2026
 
-Branch làm việc: `implementation/report-requirements`, đã đưa `fc71475` vào nền `main`.
+Checkpoint ngày 01/12: branch làm việc khi đó là `implementation/report-requirements` trên nền `fc71475`. Các cập nhật tiếp theo, gồm V35/V36 và các thay đổi OC mới nhất, nằm trên branch `fix/quang_anh`.
 File tiến độ ngoài repo tại `pttkht/docs/backend_implementation_status_2026-11-14_updated.docx`
 được cập nhật cùng bản sao trong thư mục `docs` của backend. Các số liệu test 24/11 ở trên là lịch sử;
 kết quả đợt mới được ghi riêng khi kiểm thử hoàn tất.
@@ -103,7 +88,7 @@ giá từng đêm, tồn và gợi ý cùng chi nhánh khi hết phòng; đánh 
 UC09 dùng `GET /api/v1/bookings/mine` với Bearer của chủ đơn: 10 đơn/trang, mới nhất trước,
 tùy chọn `status`, `from`, `to` (ngày nhận phòng), `keyword`, `page`. `GET /api/v1/bookings/mine/{code}`
 trả chi tiết, snapshot chính sách, payment/refund, dịch vụ và gán phòng. Đơn của người khác trả 404.
-OC-09.02 còn thiếu tích hợp các tác vụ thay đổi/đánh giá/hỗ trợ và biên lai khách hàng.
+OC-09.02 đã nối chi tiết đơn và các actions theo quyền/trạng thái: PAYMENT, CANCEL, CHANGE, SUPPORT, REVIEW/EDIT_REVIEW khi D11 được cấu hình, và INVOICE khi hóa đơn đã CLOSED. Có GET JSON và export HTML UTF-8; receipt API chưa có kiểm thử riêng nên status vẫn một phần.
 
 UC10/11 policy được nhóm tạm chốt theo ủy quyền tại D-2026-12-02-11, để người dùng xem xét sau. V36 đặt mặc định cho loại phòng hiện có và mới: miễn phí đến đúng thời điểm trước giờ nhận 24 giờ; sau mốc đó, phí hủy bằng 20% tổng giá phòng sau giảm, phân bổ theo subtotal từng loại phòng và làm tròn tổng phí đến hai chữ số. Admin có thể cấu hình từng loại phòng qua `PUT /api/v1/management/room-types/{id}/cancellation-policy` với `{freeBeforeHours,lateFeePercent}`; GET cùng URL đọc cấu hình. Thay đổi chỉ áp dụng lần đặt mới; trigger snapshot V16 giữ chính sách đã chốt trên đơn.
 
@@ -125,11 +110,9 @@ QR hoàn DONE giả lập ngay; CASH chờ PENDING. Nếu cần ghi hoàn giả 
 `GET /api/reservations/{id}/refunds` xem kết quả hủy và các khoản hoàn;
 `POST /api/reservations/{id}/refunds/{refundId}/confirm-cash` nhận `{cashReturned:true}`, yêu cầu lễ tân đúng
 chi nhánh. Xác nhận lặp không hoàn lần hai. Email hủy và xác nhận đã hoàn dùng cùng worker có lease/retry.
-UC11 hiện đã nối nguồn hủy UC10; nguồn thay đổi đơn và no-show đang triển khai.
+UC11 dùng chung ReservationRefundService cho hủy, đổi đơn và no-show; phân bổ theo tiền thực thu/phương thức thu gốc, trừ refund PENDING/DONE, CASH chờ lễ tân xác nhận còn MOCK hoàn giả lập ngay. No-show dùng chính sách đêm đầu riêng UC20; hủy dùng D-2026-12-02-11.
 
-Quyết định người dùng ngày 01/12 cho phần đổi đơn: giữ số tiền giảm đã chốt, tối đa bằng tiền phòng mới;
-không kiểm tra lại thời hạn mã để tự bỏ mức giảm đã chốt, không tiêu thụ thêm lượt cho cùng đơn.
-Quyết định đã ghi trong DOCX Issues and Decisions; API thay đổi đơn đang triển khai.
+UC10.02 đã nối preview/xác nhận đổi đơn. Theo D03/D04, mức giảm đã chốt được giữ và giới hạn tối đa bằng giá phòng mới; đơn trả tại khách sạn chưa thu vẫn CONFIRMED; tổng sau giảm bằng 0 không tạo Payment; nếu thực thu vượt giá mới thì hoàn phần thực thu vượt. Báo giá dùng giá từng đêm mới, kiểm tra tồn/version/quoteToken và audit; còn kiểm thử hồi quy.
 
 V18 thêm lịch sử đổi đơn, snapshot số tiền giảm gốc và request hold ban đầu. V19 sửa lý do hủy thành
 tùy chọn đúng UC10; có thể bỏ `reason` hoặc gửi rỗng khi hủy. Canonical kiểm tra các snapshot/guard này khi khởi động.
@@ -156,13 +139,9 @@ khi tính hoàn mới hoặc khoản cần thu bổ sung. Lựa chọn QR/tiền
 UC08 cho phép thu phần còn thiếu của đơn đã xác nhận; `FULL` là toàn bộ số dư, `DEPOSIT` là phần còn thiếu
 để đạt mức cọc. Check-in trừ cả khoản hoàn đang chờ khi kiểm tra tiền cọc; checkout vẫn yêu cầu hoàn xong trước khi đóng.
 
-Ba diễn giải đang chờ người dùng chốt trong DOCX quyết định: trạng thái khi đổi đơn trả tại khách sạn chưa thu,
-trạng thái đơn tổng tiền bằng 0 và cách hoàn khi mới thu cọc. Code hiện thực đề xuất đã hỏi;
-OC-10.02 giữ một phần đến khi các tình huống này được làm rõ.
+Ba điểm đổi đơn đã được người dùng chốt và triển khai: giữ giảm giá đã chốt (tối đa giá mới), đơn chưa thu vẫn CONFIRMED, tổng sau giảm bằng 0 không tạo Payment, và hoàn phần thực thu vượt giá mới. OC-10.02 còn một phần vì chưa chạy kiểm thử hồi quy.
 
-Quyết định tạm thời về hủy/hoàn tiền được người dùng cho phép tiếp tục triển khai và ghi lại để xem xét:
-chính sách phải được cấu hình rõ trước khi xử lý hủy đơn đã thu tiền, không tự suy ra mức phí từ cọc 30%
-hay phí no-show. Xem tài liệu `docs/backend_issues_and_decisions_2026-11-21.docx`.
+D-2026-12-02-11 chốt tạm theo ủy quyền: miễn phí đến 24 giờ trước giờ nhận, sau đó phí 20% tổng giá phòng sau giảm; V36 gán miễn phí cho đơn hoạt động cũ thiếu snapshot. Chính sách được ghi trong Issues and Decisions để người dùng xem xét; đây không phải nguyên văn báo cáo hay phê duyệt mức phí. No-show UC20 vẫn độc lập.
 
 | OC | Endpoint | Hành vi |
 | --- | --- | --- |
@@ -191,17 +170,17 @@ Kiểm tra schema operational bao gồm các bảng phụ thuộc tồn phòng, 
 
 Các báo cáo DOCX ngày 14/11 và 21/11 trong `docs/` ghi lại tiến độ tại thời điểm lập báo cáo.
 
-UC26 (V24): /api/v1/management/services hỗ trợ danh sách/chi tiết, tạo, PUT /{id}/price, POST /{id}/stop và DELETE /{id}. Thao tác sửa/xóa nhận expectedVersion; chỉ Admin chuỗi. Snapshot đơn giá UC18 giữ nguyên; dịch vụ từng dùng chỉ được ngừng cung cấp. ServiceGroup enum còn chờ chốt ánh xạ nhóm cũ.
+UC26 quản lý danh mục dịch vụ theo V24. V35 thêm ServiceGroup chuẩn: FOOD_AND_BEVERAGE, LAUNDRY, MINIBAR, TRANSPORTATION, OTHER; nhóm Giặt ủi/Minibar được ánh xạ tương ứng, nhóm cũ không nhận diện chuyển OTHER. Snapshot dịch vụ đã dùng và hóa đơn lịch sử giữ nguyên.
 
 UC29 (V25): GET /api/v1/management/audit-logs nhận from/to dạng ISO instant, actorId/action/entity, page=1, limit=50 (1..1000); /export xuất CSV theo cùng bộ lọc, /{id} xem chi tiết đã che bí mật. ID có tiền tố business: hoặc account: cho hai nguồn lịch sử. V25 chặn UPDATE/DELETE/TRUNCATE trên cả hai bảng audit. Chưa coi UC29 hoàn tất: còn rà soát IP/người thực hiện và payload của các nguồn ghi nghiệp vụ cũ.
 
 V26 bổ sung SecurityAuditService và repository ghi theo các trường cho phép; AuditedLoginService gọi audit sau giao dịch xác thực. LOCAL/GOOGLE qua endpoint đăng nhập và HTTP Basic chuyển tiếp ghi LOGIN_SUCCESS/LOGIN_FAILED; request đăng nhập lỗi validation cũng được ghi một lần. SecurityAuditFilter trong các chain ghi ACCESS_DENIED, chỉ lưu mẫu route/nhóm API và IP kết nối trực tiếp. Không lưu mật khẩu, token, header, body hay query. Email đăng nhập chưa xác định không được gán thành người thực hiện; account_audit_logs cho phép đích null và có ip. Các nguồn audit mới chỉ hoạt động khi canonical-enabled=true; schema canonical bắt buộc V26. Reset mật khẩu ghi PASSWORD_RESET cùng giao dịch đổi mật khẩu/thu hồi phiên/outbox; audit lỗi thì rollback tất cả.
 
-Đính chính UC07.01: còn thiếu điều kiện đối tượng khách nêu ở UC25/PromotionCondition; báo cáo chưa định nghĩa nhóm và cách xác định. Đang hỏi người dùng, chưa tự tạo hạng thành viên hoặc coi điều kiện này đã hỗ trợ.
+UC07.01 đã hỗ trợ audience khuyến mãi theo D-2026-12-02-05; FIRST_TIME/RETURNING/FREQUENT dựa trên số đơn CHECKED_OUT trước giao dịch, VIP dựa trên `customers.vip`. Preview và confirm cùng kiểm tra điều kiện; chưa chạy kiểm chứng API riêng sau thay đổi.
 
 UC25 (V27) nằm trong Module_KhuyenMai, theo PromotionController → PromotionService → Promotion/PromotionCondition → repository interface/JDBC. Admin chuỗi dùng GET /api/v1/management/promotions và /{id}; POST tạo mã ACTIVE; PUT /{id} gửi {expectedVersion,data}; PUT /{id}/status gửi {expectedVersion,status: ACTIVE hoặc SUSPENDED}; DELETE /{id}?expectedVersion= chỉ xóa mã chưa từng sử dụng.
 
-PromotionData gồm code, name, kind (PERCENT/FIXED), amount, maxDiscount, startsAt/endsAt dạng ISO instant, maxUses, perCustomerLimit và condition {minOrder,minNights,roomTypeIds,customerScope}. Điều kiện giá trị/số đêm bỏ trống giữ mặc định đã có 0/1; danh sách loại phòng trống áp dụng mọi loại. Giới hạn lượt null giữ cơ chế không giới hạn của UC07 hiện có. customerScope có giá trị bị từ chối theo trường vì nhóm khách còn chờ quy tắc. Code giữ cách so khớp chính xác của UC07 hiện có.
+PromotionData gồm code, name, kind (PERCENT/FIXED), amount, maxDiscount, startsAt/endsAt dạng ISO instant, maxUses, perCustomerLimit và condition `{minOrder,minNights,roomTypeIds,customerScope}`. Giá trị nhóm khách hợp lệ: ALL_CUSTOMERS, FIRST_TIME_CUSTOMERS, RETURNING_CUSTOMERS, FREQUENT_CUSTOMERS, VIP. Khóa audience sau lần dùng đầu; preview/confirm dùng cùng bộ điều kiện.
 
 uses là số lượt chưa hoàn; historicalUses là mọi lượt từng dùng. Khi đã có lịch sử, chỉ được đổi thời hạn và tổng lượt; không sửa mã/tên/mức/loại giảm, lượt mỗi khách hoặc điều kiện. Khóa promotion FOR UPDATE chung với UC07 rồi đọc lại lịch sử; expectedVersion chống ghi đè cấu hình. Đơn cũ giữ nguyên discount_amount/original_discount_amount. Audit trước/sau, actor và IP nằm cùng giao dịch cập nhật. Canonical bắt buộc cột version của V27.
 
@@ -223,15 +202,15 @@ UC21 (V30): bảng `GET /api/v1/housekeeping/rooms` cho buồng phòng và lễ 
 
 POST `/api/v1/housekeeping/rooms/{room}/issues` nhận `{note}` bắt buộc; buồng phòng chỉ báo khi phòng chi nhánh mình đang CLEANING, trống và không bảo trì. Lưu RoomIssue và audit trong cùng giao dịch, không đổi trạng thái phòng hoặc tự tạo lịch bảo trì. Lễ tân tiếp nhận qua GET `/api/v1/reception/room-issues?afterId=0&limit=50` rồi quyết định UC23; phản hồi có items/nextAfterId/hasMore. Cursor theo id, thứ tự insert được giữ đến commit theo chi nhánh để không bỏ sót báo cáo đang ghi. Chưa thêm trạng thái xử lý, email hay cơ chế gửi ngoài REST vì báo cáo không mô tả các luồng đó. RoomIssueRepository, HousekeepingRoomRepository và RoomStatusLogRepository/JDBC tách khỏi application service theo sơ đồ UC21. V30 thêm lịch sử sự cố chỉ cho thêm; canonical cần bảng và guard đang bật.
 
-UC12 đang triển khai: `Module_DanhGia.entity` có ReviewEligibility (chủ đơn/CHECKED_OUT, tạo trong 30 ngày, sửa trong 7 ngày từ lần gửi đầu), ReviewDraft (điểm tổng và bốn tiêu chí), ReviewContentPolicy. `ReviewPolicySettings` nhận `hotel.reviews.max-comment-characters` và danh sách `hotel.reviews.forbidden-terms`; cả hai phải được cấu hình rõ theo D11 người dùng đã chọn. Không có giới hạn hoặc kho từ mặc định; thiếu cấu hình thì policy trả REVIEW_POLICY_REQUIRED (503 khi nối API), các chức năng khác vẫn chạy.
+UC12 có GET/POST/PUT `/api/v1/bookings/mine/{code}/review`; chỉ chủ đơn CHECKED_OUT được tạo trong 30 ngày và sửa trong 7 ngày từ lần gửi đầu. Mỗi Reservation có tối đa một review. Đơn một loại tự gắn loại đó; đơn nhiều loại yêu cầu khách chọn loại đã đặt theo D12. Điểm tổng và bốn tiêu chí nằm trong 1–5; review mới/cập nhật ghi audit cùng giao dịch.
 
-Giới hạn đếm Unicode code point, không đếm byte hay cặp UTF-16. Bộ lọc tìm cụm literal có trong nhận xét sau chuẩn hóa NFKC/không phân biệt hoa thường, không chạy regex từ cấu hình. Nhóm cần duyệt giá trị và cách lọc này trong docs quyết định. Hiện mới có luật miền/cấu hình và kiểm thử, chưa có API gửi/sửa, ghi DB hoặc cập nhật điểm trung bình. D12 về loại phòng nhận đánh giá khi đơn chứa nhiều loại còn chờ; không tự chọn bản ghi đầu tiên.
+ReviewContentPolicy đếm Unicode code point, chuẩn hóa NFKC, so khớp cụm từ literal không phân biệt hoa thường. Theo D11, `hotel.reviews.max-comment-characters` và `hotel.reviews.forbidden-terms` bắt buộc cấu hình; không có giá trị mặc định và API POST/PUT trả REVIEW_POLICY_REQUIRED khi thiếu. D11 chỉ bật ghi đánh giá sau khi cấu hình được duyệt; API đã nối nhưng chưa có kiểm thử riêng.
 
 V31 bổ sung `reviews.location_score` và `amenities_score` theo hai tiêu chí vị trí/tiện nghi của UC12; cùng với cleanliness/service_score tạo đủ bốn tiêu chí. Hai cột mới nullable để giữ đúng việc đánh giá cũ chưa có dữ liệu; điểm có giá trị phải 1–5. API UC06 trả thêm `locationScore`/`amenitiesScore`, không tự suy điểm từ điểm tổng hoặc hai tiêu chí cũ. Điểm trung bình hiện có vẫn tính từ score tổng. Canonical yêu cầu hai cột và các CHECK constraint V31; DB legacy/report-only không bị buộc thêm V31 nếu không bật canonical.
 
 UC15 phần đọc: GET `/api/v1/reception/reservations` cho RECEPTIONIST đúng chi nhánh hoặc ADMIN chuỗi. Bộ lọc: `branchId`, `code`, `name`, `phone`, `email`, `status`, `checkInFrom`, `checkInTo`, `checkOutFrom`, `checkOutTo`, `page` (từ 1); các ngày dạng ISO, hai đầu khoảng được tính. Phân trang cố định 20 đơn; mới nhất trước theo created_at/id. Tên/liên hệ được tìm ở cả người đặt và người ở; `%`/`_` được tìm như ký tự thường, không mở rộng wildcard. Lễ tân yêu cầu chi nhánh khác nhận 403; Admin có thể xem tất cả hoặc lọc chi nhánh.
 
-GET `/{code}` trả `detail` (người ở, yêu cầu đặc biệt, loại phòng/đêm, thanh toán/hoàn, dịch vụ, phòng gán), `customer` người đặt, `version` và `readOnly`. Đơn ngoài phạm vi hoặc không tồn tại trả 404 trước khi đọc dữ liệu con; CHECKED_OUT/CANCELLED/NO_SHOW chỉ đọc. OC-15.02 đã nối action CANCEL; còn sửa/đổi/thu/check-in và đã có ReservationCommandService cho ghi chú. ReservationAdminController → ReservationQueryService → StaffReservationRepository/JDBC theo sơ đồ UC15; dùng cùng JdbcReservationDetailReader với API khách và cùng snapshot REPEATABLE_READ cho response. Các truy vấn không thay đổi Reservation/Payment.
+GET `/{code}` trả detail, customer, version, readOnly và actions theo quyền/trạng thái. Actions gồm EDIT_NOTES, CANCEL, CHANGE, RECORD_PAYMENT, CHECK_IN khi đủ điều kiện; trạng thái kết thúc chỉ đọc. Admin xem toàn chuỗi; Receptionist bị giới hạn chi nhánh. Đổi đơn dùng UC10, thu tiền dùng UC08/UC19, check-in dùng UC16; các ghi chú và contact khách ở có endpoint riêng.
 
 OC-15.05: POST `/api/v1/reception/reservations/{code}/cancellation-preview` với `{waiveFee:false}` hoặc `{waiveFee:true,waiverReason:"..."}`. Kết quả có `cancellation.amounts` là số tiền áp dụng và `policyFee` là phí trước miễn. POST `/{code}/cancel` với `{reason,waiveFee,waiverReason,expectedFee,expectedRefundTotal}` và UUID header `Idempotency-Key`. Lý do miễn bắt buộc khi miễn, tối đa 500 ký tự; không gửi lý do miễn nếu chưa chọn miễn. Theo D01/D11, mọi đơn đã thu tiền phải có snapshot chính sách; V36 grandfather đơn PENDING_PAYMENT/CONFIRMED cũ thiếu snapshot thành 0% phí, còn đơn mới dùng chính sách đã chụp. Miễn phí tại quầy vẫn cần lý do.
 
@@ -241,33 +220,35 @@ OC-15.04: POST /api/v1/reception/reservations/{code}/payments nhận amount, met
 
 D16 người dùng chốt: đơn PENDING_PAYMENT còn hạn chỉ thu khi tổng thực thu ròng đạt cọc 30%, rồi CONFIRMED và xếp thông báo trong cùng giao dịch. CONFIRMED theo số dư phòng; CHECKED_IN theo BillingService gồm dịch vụ/phụ phí/thuế. Vượt số dư hoặc audit lỗi rollback. API chi tiết UC15 trả collection.minimumAmount/maximumAmount và RECORD_PAYMENT khi hợp lệ. ADMIN/Lễ tân đúng chi nhánh, xác minh session/quyền trong giao dịch; mock tuân cờ môi trường. Audit COUNTER_PAYMENT_COLLECTED ghi actor/IP, trạng thái trước/sau và khoản thu.
 
-UC15 bổ sung action CHECK_IN cho lễ tân: dùng CheckInService.canStart (available nội bộ, bắt lỗi điều kiện trước ranh giới giao dịch) để kiểm tra trạng thái CONFIRMED, đúng ngày nhận theo chi nhánh, thanh toán ròng và ứng viên phòng UC16. Action chuyển tới API UC16 hiện có /api/reservations/{reservationId}/checkin; không tự xác minh giấy tờ hoặc gán phòng trong GET chi tiết. API UC16 kiểm tra lại khi ghi. Quyền Admin thực hiện check-in đang chờ D17 vì UC15/UC16 mô tả không thống nhất; OC-15.02 vẫn một phần.
+UC15 action CHECK_IN chuyển tới API UC16 sau khi kiểm tra CONFIRMED, ngày nhận chi nhánh, thanh toán ròng, đối chiếu khách và phòng. Theo D17, ADMIN được check-in toàn chuỗi; RECEPTIONIST chỉ đúng chi nhánh. API UC16 kiểm tra lại khi ghi; GET chi tiết không tự xác minh giấy tờ hoặc gán phòng.
 
 OC-13.01: POST /api/v1/bookings/mine/{code}/support nhận type (SERVICE/PAYMENT/ROOM/OTHER), title và content; khách phải sở hữu đơn. Tạo NEW với id riêng, không sửa Reservation. Title bắt buộc/tối đa 180 ký tự theo schema, content bắt buộc. Đơn có yêu cầu cùng loại chưa RESOLVED trả 409 OPEN_SUPPORT_REQUEST_EXISTS kèm existingRequestId để gợi ý dùng yêu cầu cũ; khóa Reservation chống tạo trùng đồng thời. GET cùng đường dẫn trả yêu cầu của chủ đơn. UC09 thêm action SUPPORT.
 
-GET /api/v1/reception/support-requests?afterId=0&limit=50 cho lễ tân đúng chi nhánh, trả items/nextAfterId/hasMore. Bản ghi chỉ hiện sau commit; thứ tự insert/commit theo chi nhánh giữ cursor không bỏ sót. SupportController → SupportService → SupportRequest/Draft → SupportRepository/JDBC, dùng bảng support_requests schema gốc. Audit SUPPORT_REQUEST_CREATED và yêu cầu trong cùng giao dịch. Đã bổ sung đóng/mở lại bên dưới; phản hồi/email cho khách còn thiếu và D14 còn chờ trạng thái sau phản hồi. API đọc giữ category lịch sử nguyên bản.
+UC13.02 đã có POST `/api/v1/reception/support-requests/{id}/replies` cho lễ tân đúng chi nhánh, GET lịch sử phản hồi theo quyền, lưu từng SupportReply, audit và outbox email cùng giao dịch. Phản hồi đầu chuyển NEW/REOPENED sang PROCESSING theo D14; RESOLVED từ chối phản hồi.
 
 OC-13.03: POST /api/v1/reception/support-requests/{id}/close cho lễ tân đúng chi nhánh; đóng thành RESOLVED bằng giờ PostgreSQL. Gọi lại khi đã đóng không sửa resolvedAt hoặc gia hạn cửa sổ mở lại. POST /api/v1/bookings/mine/support/{id}/reopen nhận {reason}, chỉ chủ đơn khi RESOLVED và còn trong 7 ngày (tính cả đúng mốc), chuyển PROCESSING theo sơ đồ trình tự UC13. Giữ mốc giải quyết gần nhất; audit trước/sau, lý do, người/IP cùng giao dịch, không đổi Reservation.
 
-GET /api/v1/reception/support-requests/updates?afterEventId=0&limit=50 trả items/nextAfterEventId/hasMore từ audit tạo/đóng/mở lại của chi nhánh. Dùng eventId để không bỏ sót lần mở lại của yêu cầu cũ; chỉ hiện sau commit, thứ tự ghi audit được giữ theo chi nhánh. Không thêm bảng notification/message bus. Phản hồi/email và bổ sung nội dung yêu cầu chưa có; D14 không bị tự chốt bởi việc làm OC-13.03.
+Support updates cursor trả event tạo/đóng/mở lại và phản hồi của khách sạn; event chỉ hiện sau commit, thứ tự theo chi nhánh để cursor không bỏ sót. D14 chốt phản hồi đầu chuyển NEW/REOPENED sang PROCESSING; email được gửi qua outbox.
 
-OC-15.03 phần ghi chú: PATCH /api/v1/reception/reservations/{code}/notes với expectedVersion và specialRequests (chuỗi hoặc null để xóa). Chỉ hai trường này được chấp nhận; không đổi giá, trạng thái, ngày hoặc người ở qua endpoint ghi chú. ADMIN/Lễ tân đúng phạm vi, trạng thái PENDING_PAYMENT/CONFIRMED/CHECKED_IN; trạng thái kết thúc chỉ đọc. Khóa parent rồi so version, tăng version khi thay đổi, audit RESERVATION_NOTES_UPDATED trước/sau/actor/IP cùng giao dịch. Stale request nhận 409; lỗi audit rollback cả ghi chú và version. UC15 detail thêm EDIT_NOTES. ReservationCommandService tách query theo sơ đồ UC15; thay người/giấy tờ còn chờ D15, OC-15.03 chưa hoàn tất.
+OC-15.03 có PATCH `/api/v1/reception/reservations/{code}/notes` riêng và PATCH `/{code}/guest-contact` sửa tên/email/điện thoại theo expectedVersion. Đổi tên trước check-in làm mất hiệu lực xác minh UC16; sau check-in khóa tên, chỉ cho sửa email/điện thoại. Audit không lưu giấy tờ tùy thân; chưa chạy kiểm thử API riêng.
 
 OC-29.01 bổ sung IP nguồn ghi cũ: AuditRequestMetadata (Infrastructure) lấy remoteAddr của HTTP request hiện tại, không tin X-Forwarded-For/Forwarded. Không có request thì null; không gán IP giả cho job hoặc lịch sử. Đã nối các audit Payment/Stay/Refund dùng chung, quyền/trạng thái Account, mật khẩu/email, chi nhánh, danh mục dịch vụ, xác nhận/đổi/hủy đơn, chính sách hủy, gia hạn đến muộn và dịch vụ phát sinh. Không thay actor đã được xác thực ở business service, không ghi token/header/mật khẩu từ request. Audit vẫn cùng giao dịch nghiệp vụ và lịch sử cũ không đổi. Các nguồn đã truyền IP tường minh giữ nguyên. OC-29.01 còn một phần đến khi đối chiếu đầy đủ độ phủ dữ liệu truy vết.
 
 Giữ phòng canonical ghi CUSTOMER_HOLD_CREATED qua BookingHoldAuditRepository trong cùng giao dịch tạo mới. Có actor đã liên kết Customer, IP trực tiếp và snapshot kỳ ở/số khách/tổng/dòng phòng; không ghi token hoặc thông tin khách tự do. Nhánh replay không ghi lại audit; audit thất bại rollback đơn, tồn giữ và request key. Log MAKE_RESERVATION của routine DB vẫn giữ nguyên như sự kiện hệ thống, không sửa lịch sử. OC-29.01 vẫn một phần đến khi kiểm chứng toàn bộ nguồn truy vết.
 
-UC27 phần danh sách: GET /api/v1/management/accounts?role=HOUSEKEEPING&status=DA_KICH_HOAT&branchId=1 cho Admin chuỗi. Role lọc theo hotel.users nếu đã liên kết; accountRole vẫn được trả riêng. Tài khoản chưa liên kết ánh xạ ROLE_USER thành GUEST, các vai trò khác bỏ tiền tố ROLE_. Bộ lọc đọc dùng role GUEST/RECEPTIONIST/HOUSEKEEPING/MANAGER/ADMIN hiện có; không thay tập quyền tạo/gán vai trò. Status là trạng thái Account; staffActive/staffLockedUntil và chi nhánh được hiển thị riêng. Không trả hash mật khẩu/token/Google subject/giấy tờ; không sửa account/user/link. ManagedAccountController → ManagedAccountService → ManagedAccountRepository/JDBC trong module tài khoản. Phần tạo nhân viên được bổ sung riêng bên dưới; cập nhật role liên kết vẫn còn thiếu, không coi phần đọc là hoàn tất OC này.
+UC27 phần danh sách trả accountRole và role/status/branch của hotel.users tách biệt, không trả hash/token/Google subject/giấy tờ; thao tác đọc không sửa liên kết. Các thao tác tạo nhân viên, đổi vai trò và gửi lại password-link được mô tả ở dưới.
 
-UC27 tạo nhân viên: POST /api/v1/management/accounts nhận fullName/email/phone/role/branchId, chỉ Admin chuỗi. role chỉ RECEPTIONIST/HOUSEKEEPING/ADMIN; theo D18 người dùng đã chốt, hai vai trò đầu cần chi nhánh đang hoạt động, Admin không gắn chi nhánh. Tạo Account LOCAL và users có cùng role, account_user_links, token/email RESET_PASSWORD UC03 và audit STAFF_ACCOUNT_CREATED trong một giao dịch. Liên kết đặt mật khẩu dùng một lần, hết hạn 30 phút theo UC03; không trả token/hash/mật khẩu tạm trong API. Kiểm tra email tồn tại trên cả hai nguồn danh tính, không tự ghép tài khoản cũ. Không tạo Customer cho nhân viên. Hash ngẫu nhiên không công bố ngăn đăng nhập bằng mật khẩu đã biết trước lần đặt đầu; không mở thêm trạng thái Account hoặc token riêng. Cập nhật role liên kết còn thiếu; chức năng gửi lại liên kết có mô tả và mốc kiểm thử riêng bên dưới.
+UC27 tạo nhân viên: POST `/api/v1/management/accounts` nhận fullName/email/phone/role/branchId, chỉ Admin chuỗi. role chỉ RECEPTIONIST/HOUSEKEEPING/ADMIN; theo D18, hai vai trò đầu cần chi nhánh hoạt động, Admin không gắn chi nhánh. Tạo Account/users/link, password-link UC03, outbox và audit trong một giao dịch; không ghép email trùng tự động.
 
-UC27 gửi lại liên kết: POST /api/v1/management/accounts/{id}/password-link, chỉ Admin chuỗi; phản hồi 202 rỗng khi đã xếp email. Dùng đúng UC03: Account hoạt động và có mật khẩu nội bộ, bao gồm nhân viên, khách hàng và Account chưa liên kết. Không hạn chế vai trò của tài khoản đích. Cấp lại không tự đổi mật khẩu hoặc thu hồi phiên; link 30 phút dùng một lần, đặt thành công vô hiệu mọi RESET_PASSWORD và thu hồi phiên theo UC03. Dùng mutex quản trị chung trước kiểm tra lại quyền, rồi khóa Account đích; token, outbox và audit cùng giao dịch. JWT ghi ACCOUNT_PASSWORD_LINK_REQUESTED ở account_audit_logs với định danh actor/đích; Basic cũ không có Account ghi audit_logs với actor hotel.users và UUID đích trong payload. Không suy diễn người thực hiện từ email đích, không trả hoặc audit token/hash/mật khẩu. Đã kiểm thử canonical 106/106 đạt, gồm audit JWT/Basic, trạng thái UC03 và rollback token/email khi audit lỗi. OC-27.02 vẫn một phần vì đổi role liên kết còn thiếu; D19 về chi nhánh khi chuyển role đang chờ trả lời.
+UC27 đổi vai trò theo D19: staff role RECEPTIONIST/HOUSEKEEPING chỉ áp dụng cho Account đã liên kết với `hotel.users`; Account chưa liên kết không được nâng thành staff và không tự ghép theo email. Mỗi lần đổi sang RECEPTIONIST/HOUSEKEEPING phải gửi branchId hoạt động, kể cả đổi giữa hai vai trò; cùng role bỏ branchId là no-op với linked staff, gửi branchId để điều chuyển. Đổi sang ADMIN phải bỏ branchId. Account và hotel.users cập nhật trong một giao dịch, token bị thu hồi và audit hai nguồn; Admin cuối cùng vẫn được bảo vệ.
+
+UC27 gửi lại password-link theo UC03: POST `/api/v1/management/accounts/{id}/password-link`, chỉ Admin chuỗi; phản hồi 202 khi email được xếp. Account phải hoạt động và có mật khẩu nội bộ. Cấp lại không tự đổi mật khẩu hoặc thu hồi phiên; link 30 phút dùng một lần, đặt thành công vô hiệu RESET_PASSWORD cũ và thu hồi phiên. Token, outbox và audit cùng giao dịch; không trả/audit token/hash/mật khẩu. API đã compile; chưa chạy kiểm thử riêng sau thay đổi.
 
 UC14 phần dùng chung UC07: theo class image42 và sequence image112 của báo cáo, SharedBookingService đã nhận phần quote và tạo core Reservation từ UC07. BookingPlacementService vẫn xác thực khách, chuẩn hóa dữ liệu, kiểm tra replay/fingerprint/quoteToken; sau đó gọi SharedBookingService để dùng cùng RoomSearchRepository, StayLengthPolicy, PromotionRepository, chính sách hủy, khóa tồn 7101 và hotel.make_reservation. SharedBookingRepository/JDBC đối chiếu snapshot giá/chính sách và lưu contact/mode/receipt; BookingPlacementRepository chỉ lưu metadata chống lặp và audit của xác nhận online. Tạo core bắt buộc giao dịch ngoài; outbox xác nhận đơn CONFIRMED cùng giao dịch khi có email. Đã kiểm thử hồi quy canonical 106/106 đạt, BUILD SUCCESS. Luồng quầy UC14 được mô tả bên dưới; V32 đã xử lý email snapshot tùy chọn, UC07 vẫn yêu cầu email ở validator.
 
 UC14 luồng quầy: GET /api/v1/reception/walk-in/customers?phone=...&email=... tìm Customer hiện có, không trả giấy tờ. POST /api/v1/reception/walk-in/preview nhận draft như UC07 (branchId phải là chi nhánh Lễ tân hoặc 0; checkIn null mặc định hôm nay), chọn customerId hoặc newGuest {fullName,email?,phone,identityDocument}; contact có thể khai báo riêng để chốt liên hệ kỳ ở, không sửa hồ sơ danh tính. Các trường còn lại: specialRequests,promotionCode,paymentMode FULL/DEPOSIT/PAY_AT_HOTEL,amountCollected,method CASH/MOCK_QR/MOCK_CARD,received,checkInNow. POST /confirm nhận {request,quoteToken} cùng UUID Idempotency-Key. Customer chỉ được tạo trong giao dịch chốt sau khi báo giá/tồn hợp lệ; không tạo users/Account/email giả. Chốt WALK_IN CONFIRMED không hạn giữ, chỉ ghi Payment nếu thực thu dương và xác nhận received; chọn kế hoạch FULL/DEPOSIT dùng mức UC07 hiện có, PAY_AT_HOTEL chưa thu vẫn xác nhận. Dùng SharedBookingService và PaymentService UC08; request cùng key/cùng người replay receipt, đổi payload/người hoặc ngoài chi nhánh bị từ chối; Customer/đơn/tồn/thu tiền/outbox/audit cùng rollback. V32 bỏ NOT NULL email snapshot và schema gate kiểm tra cấu trúc khi canonical bật. checkInNow trả checkInUrl UC16 để chuyển bước sau chốt; giấy tờ Customer không tự trở thành stay_guests đã xác minh. Đã kiểm thử canonical 114/114 và schema 28/28 đạt qua hai lượt chạy cuối, BUILD SUCCESS. OC-14.01 đã thực hiện.
 
-Checkpoint fix/quang_anh ngày 01/12/2026: UC22 còn đang triển khai. API ngưng phòng/loại phòng đã nối, V33 loại trừ phòng inactive khỏi khoản trừ bảo trì trong tồn; V34 bổ sung version loại phòng. Draft và repository tạo/sửa đã có, chưa nối đủ application service/controller cho OC-22.01. D13 giá cơ bản dương và D20 kiểm tra tồn khi ngưng phòng đã được người dùng xác nhận. Hai lỗi fixture trùng email trong lượt kiểm thử đầu đã sửa; bản checkpoint mới chưa chạy lại đầy đủ regression. Các log/debug cục bộ không đưa vào git.
+Checkpoint fix/quang_anh ngày 01/12/2026: UC22 còn đang triển khai. API ngưng phòng/loại phòng đã nối, V33 loại trừ phòng inactive khỏi khoản trừ bảo trì trong tồn; V34 bổ sung version loại phòng. Draft và repository tạo/sửa đã có, chưa nối đủ application service/controller cho OC-22.01. D13 giá cơ bản dương và D20 kiểm tra tồn khi ngưng phòng đã được người dùng xác nhận. Hai lỗi fixture trùng email trong lượt kiểm thử đầu đã sửa; bản checkpoint mới chưa chạy lại đầy đủ regression. Các log/debug cục bộ không đưa vào git. Bản ghi này phản ánh trạng thái ngày 01/12; trạng thái hiện hành nằm trong docs/backend_implementation_status_2026-11-14_updated.docx.
 
 
 Implementation update 2026-12-02: apply Flyway through V36__cancellation_policy_defaults.sql (including V35__open_oc_business_rules.sql) before enabling canonical booking and the provisional UC10/11 cancellation policy. Canonical booking is enabled by default; set HOTEL_CANONICAL_BOOKING_ENABLED=false only for a temporary read-only legacy mode, where UUID hold writes are rejected and legacy expiry mutation is disabled. The report-demo profile explicitly disables canonical booking.
