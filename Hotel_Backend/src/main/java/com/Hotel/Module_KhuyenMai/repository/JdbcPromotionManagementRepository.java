@@ -20,7 +20,7 @@ public class JdbcPromotionManagementRepository implements PromotionManagementRep
     private Promotion map(ResultSet rs,int row)throws SQLException{
         long id=rs.getLong("id");
         var condition=new PromotionCondition(rs.getBigDecimal("min_order"),rs.getInt("min_nights"),
-            Set.copyOf(jdbc.queryForList("SELECT room_type_id FROM hotel.promotion_room_types WHERE promotion_id=?",Long.class,id)),null);
+            Set.copyOf(jdbc.queryForList("SELECT room_type_id FROM hotel.promotion_room_types WHERE promotion_id=?",Long.class,id)),rs.getString("customer_scope"));
         var data=new PromotionData(rs.getString("code"),rs.getString("name"),PromotionData.DiscountType.valueOf(rs.getString("kind")),
             rs.getBigDecimal("amount"),rs.getBigDecimal("max_discount"),rs.getTimestamp("starts_at").toInstant(),rs.getTimestamp("ends_at").toInstant(),
             integer(rs,"max_uses"),integer(rs,"per_customer_limit"),condition);
@@ -53,10 +53,10 @@ public class JdbcPromotionManagementRepository implements PromotionManagementRep
     }
     public Promotion create(PromotionData d,long actor,String ip){
         long id=jdbc.queryForObject("""
-            INSERT INTO hotel.promotions(code,name,kind,amount,max_discount,min_order,min_nights,starts_at,ends_at,max_uses,per_customer_limit,active)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,true) RETURNING id
+            INSERT INTO hotel.promotions(code,name,kind,amount,max_discount,min_order,min_nights,starts_at,ends_at,max_uses,per_customer_limit,customer_scope,active)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,true) RETURNING id
             """,Long.class,d.code(),d.name(),d.kind().name(),d.amount(),d.maxDiscount(),d.condition().minOrder(),d.condition().minNights(),
-            Timestamp.from(d.startsAt()),Timestamp.from(d.endsAt()),d.maxUses(),d.perCustomerLimit());
+            Timestamp.from(d.startsAt()),Timestamp.from(d.endsAt()),d.maxUses(),d.perCustomerLimit(),d.condition().customerScope());
         scope(id,d.condition().roomTypeIds());audit(id,actor,"PROMOTION_CREATED",null,snapshot(id),ip);return find(id,false);
     }
     public Promotion update(Promotion before,PromotionData d,long actor,String ip){
@@ -66,8 +66,8 @@ public class JdbcPromotionManagementRepository implements PromotionManagementRep
                 Timestamp.from(d.startsAt()),Timestamp.from(d.endsAt()),d.maxUses(),before.id());
         }else{
             jdbc.update("""
-                UPDATE hotel.promotions SET code=?,name=?,kind=?,amount=?,max_discount=?,min_order=?,min_nights=?,starts_at=?,ends_at=?,max_uses=?,per_customer_limit=?,version=version+1 WHERE id=?
-                """,d.code(),d.name(),d.kind().name(),d.amount(),d.maxDiscount(),d.condition().minOrder(),d.condition().minNights(),Timestamp.from(d.startsAt()),Timestamp.from(d.endsAt()),d.maxUses(),d.perCustomerLimit(),before.id());
+                UPDATE hotel.promotions SET code=?,name=?,kind=?,amount=?,max_discount=?,min_order=?,min_nights=?,starts_at=?,ends_at=?,max_uses=?,per_customer_limit=?,customer_scope=?,version=version+1 WHERE id=?
+                """,d.code(),d.name(),d.kind().name(),d.amount(),d.maxDiscount(),d.condition().minOrder(),d.condition().minNights(),Timestamp.from(d.startsAt()),Timestamp.from(d.endsAt()),d.maxUses(),d.perCustomerLimit(),d.condition().customerScope(),before.id());
             if(!before.data().condition().roomTypeIds().equals(d.condition().roomTypeIds()))scope(before.id(),d.condition().roomTypeIds());
         }
         audit(before.id(),actor,"PROMOTION_UPDATED",old,snapshot(before.id()),ip);return find(before.id(),false);

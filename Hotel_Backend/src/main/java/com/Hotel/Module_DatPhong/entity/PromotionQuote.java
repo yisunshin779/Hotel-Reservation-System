@@ -9,7 +9,14 @@ import java.util.Set;
 public record PromotionQuote(boolean valid,String code,String message,BigDecimal discount,BigDecimal total) {
     public record Policy(long id,String code,String kind,BigDecimal amount,BigDecimal maxDiscount,BigDecimal minOrder,
             int minNights,Instant startsAt,Instant endsAt,Long maxUses,Long perCustomerLimit,boolean active,
-            long uses,long customerUses,Set<Long> roomTypes) {}
+            long uses,long customerUses,String customerScope,boolean customerEligible,Set<Long> roomTypes) {
+        public Policy(long id,String code,String kind,BigDecimal amount,BigDecimal maxDiscount,BigDecimal minOrder,
+                int minNights,Instant startsAt,Instant endsAt,Long maxUses,Long perCustomerLimit,boolean active,
+                long uses,long customerUses,Set<Long> roomTypes){
+            this(id,code,kind,amount,maxDiscount,minOrder,minNights,startsAt,endsAt,maxUses,perCustomerLimit,active,
+                    uses,customerUses,"ALL_CUSTOMERS",true,roomTypes);
+        }
+    }
     public static PromotionQuote evaluate(Policy policy,BigDecimal subtotal,int nights,Set<Long> selected,Instant now) {
         if(policy==null)return invalid("PROMOTION_NOT_FOUND","Mã khuyến mãi không tồn tại.",subtotal);
         if(!policy.active())return invalid("PROMOTION_INACTIVE","Mã khuyến mãi đang ngừng áp dụng.",subtotal);
@@ -22,6 +29,7 @@ public record PromotionQuote(boolean valid,String code,String message,BigDecimal
         if(nights<policy.minNights())return invalid("PROMOTION_MIN_NIGHTS","Số đêm chưa đạt điều kiện của mã.",subtotal);
         if(!policy.roomTypes().isEmpty() && !policy.roomTypes().containsAll(selected))
             return invalid("PROMOTION_ROOM_TYPE","Mã không áp dụng cho tất cả loại phòng đã chọn.",subtotal);
+        if(!policy.customerEligible())return invalid("PROMOTION_CUSTOMER_SCOPE","Customer is outside this promotion audience.",subtotal);
         var discount="PERCENT".equals(policy.kind())?subtotal.multiply(policy.amount()).divide(new BigDecimal("100"),2,RoundingMode.HALF_UP):policy.amount();
         if(policy.maxDiscount()!=null)discount=discount.min(policy.maxDiscount());
         discount=discount.min(subtotal);

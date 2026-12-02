@@ -46,6 +46,13 @@ public class ReservationAdminController {
             throw new IllegalArgumentException("Only reservation notes may be changed through this operation.");
         return commands.updateNotes(a.getName(),session(a),code,body.path("expectedVersion").intValue(),body.path("specialRequests").isNull()?null:body.path("specialRequests").textValue(),http.getRemoteAddr());
     }
+    public record GuestContactUpdate(Integer expectedVersion,String fullName,String email,String phone){}
+    @PatchMapping("/{code}/guest-contact")
+    public com.Hotel.Module_DatPhong.entity.ReservationGuestContact guestContact(Authentication a,@PathVariable String code,
+            @RequestBody GuestContactUpdate body,jakarta.servlet.http.HttpServletRequest http){
+        return commands.updateGuestContact(a.getName(),session(a),code,body==null?null:body.expectedVersion(),
+            body==null?null:body.fullName(),body==null?null:body.email(),body==null?null:body.phone(),http.getRemoteAddr());
+    }
     public record Waiver(boolean waiveFee,String waiverReason){}
     public record Cancel(String reason,boolean waiveFee,String waiverReason,java.math.BigDecimal expectedFee,java.math.BigDecimal expectedRefundTotal){}
     @PostMapping("/{code}/cancellation-preview")

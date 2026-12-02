@@ -51,7 +51,7 @@ public class ReservationQueryService {
         var collection=collection(d);
         if(collection!=null)actions.add("RECORD_PAYMENT");
         var operator=identities.requireReservationOperator(email,session==null?null:session.accountId(),session==null?null:session.version());
-        if("RECEPTIONIST".equals(operator.role())&&"CONFIRMED".equals(d.reservation().status())){
+        if(("ADMIN".equals(operator.role())||"RECEPTIONIST".equals(operator.role()))&&"CONFIRMED".equals(d.reservation().status())){
             if(checkin.canStart(d.reservation().reservationId(),new com.Hotel.Module_CheckInCheckOut.entity.Receptionist(operator.id(),operator.branchId(),operator.role())))actions.add("CHECK_IN");
         }
         return new StaffReservationView.Detail(new ReservationView.Detail(d.reservation(),d.guest(),d.specialRequests(),d.rooms(),d.nights(),d.payments(),d.refunds(),d.services(),d.assignments(),actions),

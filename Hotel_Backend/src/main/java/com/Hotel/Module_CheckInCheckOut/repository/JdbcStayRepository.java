@@ -46,10 +46,11 @@ public class JdbcStayRepository implements StayRepository {
     @Override public Optional<Receptionist> actorByEmail(String email) {
         return jdbc.query("""
             SELECT u.id,u.branch_id,r.code FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id
-            JOIN hotel.branches b ON b.id=u.branch_id
-            WHERE u.email=? AND u.active AND u.deleted_at IS NULL AND b.active AND b.deleted_at IS NULL
+            LEFT JOIN hotel.branches b ON b.id=u.branch_id
+            WHERE u.email=? AND u.active AND u.deleted_at IS NULL
+              AND (r.code='ADMIN' OR (r.code='RECEPTIONIST' AND b.active AND b.deleted_at IS NULL))
               AND (u.locked_until IS NULL OR u.locked_until <= clock_timestamp())
-            """, (rs, row) -> new Receptionist(rs.getLong(1), rs.getLong(2), rs.getString(3)), email).stream().findFirst();
+            """, (rs, row) -> new Receptionist(rs.getLong("id"), rs.getObject("branch_id",Long.class), rs.getString("code")), email).stream().findFirst();
     }
     @Override public Reservation reservation(long id, boolean lock) {
         return jdbc.query("""
@@ -192,21 +193,22 @@ public class JdbcStayRepository implements StayRepository {
         return new Invoice(value.id(),id,value.number(),value.status(),value.issuedAt(),value.total(),lines);
     }
 
-    @Override public void saveGuest(long id, StayGuest guest, long actor, Instant now) {
-        if (guest.customerId()!=null) {
+    @Override public void saveGuest(long id,StayGuest guest,long actor,Instant now){
+        if(guest.customerId()!=null){
             Long booker=jdbc.queryForObject("SELECT customer_id FROM hotel.reservations WHERE id=?",Long.class,id);
-            if (!guest.customerId().equals(booker)) throw StayException.conflict("INVALID_GUEST_LINK","Chỉ liên kết người đặt khi đã xác nhận cùng người ở chính.");
+            if(!guest.customerId().equals(booker))throw StayException.conflict("INVALID_GUEST_LINK","Only the verified booker may be linked as the primary guest.");
             jdbc.update("UPDATE hotel.customers SET identity_document=? WHERE id=?",guest.identificationInfo(),guest.customerId());
         }
         jdbc.update("""
-            INSERT INTO hotel.stay_guests(reservation_id,full_name,identity_document,customer_id,verified_by,verified_at)
-            VALUES(?,?,?,?,?,?) ON CONFLICT(reservation_id) DO UPDATE SET full_name=excluded.full_name,
-              identity_document=excluded.identity_document,customer_id=excluded.customer_id,
-              verified_by=excluded.verified_by,verified_at=excluded.verified_at
+            INSERT INTO hotel.stay_guests(reservation_id,full_name,identity_document,customer_id,verified_by,verified_at,verification_valid)
+            VALUES(?,?,?,?,?,?,true) ON CONFLICT(reservation_id) DO UPDATE SET full_name=excluded.full_name,
+              identity_document=excluded.identity_document,customer_id=excluded.customer_id,verified_by=excluded.verified_by,
+              verified_at=excluded.verified_at,verification_valid=true
             """,id,guest.fullName(),guest.identificationInfo(),guest.customerId(),actor,ts(now));
+        jdbc.update("UPDATE hotel.reservation_guest_contacts SET full_name=? WHERE reservation_id=?",guest.fullName(),id);
     }
-    @Override public boolean hasGuest(long id) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM hotel.stay_guests WHERE reservation_id=?)",Boolean.class,id));
+    @Override public boolean hasGuest(long id){
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM hotel.stay_guests WHERE reservation_id=? AND verification_valid)",Boolean.class,id));
     }
     @Override public List<Room> branchRooms(Reservation r, LocalDate from) {
         return jdbc.query("SELECT * FROM ("+ROOM_FIELDS+"""

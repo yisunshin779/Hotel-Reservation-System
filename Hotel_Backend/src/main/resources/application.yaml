@@ -52,7 +52,7 @@ hotel:
     # report-demo profile for a reports-only database; see SchemaCompatibilityCheck.
     mode: ${HOTEL_SCHEMA_MODE:operational}
   booking:
-    canonical-enabled: ${HOTEL_CANONICAL_BOOKING_ENABLED:false}
+    canonical-enabled: ${HOTEL_CANONICAL_BOOKING_ENABLED:true}
     # UC20 requires the scheduled scan; it runs only with operational schema and canonical bookings.
     no-show-enabled: ${HOTEL_NO_SHOW_ENABLED:true}
     no-show-scan-ms: ${HOTEL_NO_SHOW_SCAN_MS:60000}

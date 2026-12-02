@@ -10,4 +10,6 @@ public interface BranchRepository {
     Branch find(long id,boolean lock);
     Branch create(Information information,long actor);
     Branch update(Branch before,Information information,long actor);
+    boolean hasReservationsBlockingDeactivation(long branchId);
+    Branch deactivate(Branch before,long actor);
 }

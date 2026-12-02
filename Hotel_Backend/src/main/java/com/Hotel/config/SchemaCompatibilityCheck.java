@@ -103,6 +103,13 @@ public class SchemaCompatibilityCheck implements SmartInitializingSingleton {
         }
         paymentAndOutbox(schema, problems);
         if (canonical) {
+            if((schema.hasTable("services")&&(!schema.hasColumn("services","service_group")
+                    ||!schema.hasConstraint("services","services_service_group_valid")))
+                    ||(schema.hasTable("promotions")&&(!schema.hasColumn("promotions","customer_scope")
+                    ||!schema.hasConstraint("promotions","promotions_customer_scope_valid")))
+                    ||(schema.hasTable("stay_guests")&&!schema.hasColumn("stay_guests","verification_valid"))
+                    ||(schema.hasTable("reservations")&&!schema.hasTrigger("reservations","guard_active_reservation_branch")))
+                problems.add("Open reservation, service and promotion rules need Flyway V35__open_oc_business_rules.sql");
             if(!schema.hasTable("support_requests"))problems.add("Canonical support requests need hotel.support_requests (apply Flyway V8 / Hotel_Database/sql/01_schema.sql)");
             if(!schema.hasTable("reviews")||!schema.hasColumn("reviews","location_score")||!schema.hasColumn("reviews","amenities_score")
                     ||!schema.hasConstraint("reviews","ck_reviews_location_score")||!schema.hasConstraint("reviews","ck_reviews_amenities_score"))

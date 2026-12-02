@@ -16,7 +16,7 @@ public class JdbcStaffReservationRepository implements StaffReservationRepositor
         """;
     private static final String EXTRA="""
         ,c.id AS customer_id,c.full_name AS customer_name,c.email AS customer_email,c.phone AS customer_phone,
-        coalesce(g.full_name,contact.full_name,c.full_name) AS guest_name,
+        coalesce(CASE WHEN g.verification_valid THEN g.full_name END,contact.full_name,c.full_name) AS guest_name,
         coalesce(contact.email,c.email) AS guest_email,coalesce(contact.phone,c.phone) AS guest_phone,g.identity_document
         """;
     private static final String SELECT=JdbcGuestReservationRepository.SELECT.replace(" FROM hotel.reservations",EXTRA+" FROM hotel.reservations")+JOINS;

@@ -3,8 +3,7 @@ package com.Hotel.Module_TaiKhoan.service;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -96,36 +95,74 @@ public class AccountService {
                 .toList();
     }
 
-    /**
-     * OC-27.02 role change. For an account linked to hotel.users, business roles and branch scope are
-     * managed in hotel.users; changing only the Account role would make the two sources disagree.
-     */
+    /** Applies the linked business role and branch scope atomically with the login role. */
     @Transactional
-    public AccountProfileResponseDTO updateAccountRole(UUID targetAccountId, String newRole, JwtTokenProvider.Session actor) {
+    public AccountProfileResponseDTO updateAccountRole(UUID targetAccountId,String newRole,JwtTokenProvider.Session actor) {
+        return updateAccountRole(targetAccountId,newRole,null,actor);
+    }
+
+    @Transactional
+    public AccountProfileResponseDTO updateAccountRole(UUID targetAccountId,String newRole,Long requestedBranch,JwtTokenProvider.Session actor) {
         lockAdminChanges();
-        UUID actorId = requireActingAdmin(actor);
-        Account target = accountRepository.lockById(targetAccountId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản với ID này."));
+        UUID actorId=requireActingAdmin(actor);
+        if(!List.of("ROLE_USER","ROLE_RECEPTIONIST","ROLE_HOUSEKEEPING","ROLE_ADMIN").contains(newRole))
+            throw new IllegalArgumentException("Unsupported account role.");
+        Account target=accountRepository.lockById(targetAccountId)
+                .orElseThrow(()->new IllegalArgumentException("Account does not exist."));
+        if(target.getId().equals(actorId))throw new IllegalStateException("An administrator cannot change their own role.");
 
-        if (target.getId().equals(actorId)) {
-            throw new IllegalStateException("Bạn không thể tự thay đổi vai trò của chính mình.");
-        }
-        if (newRole.equals(target.getVaiTro())) {
-            return AccountProfileResponseDTO.fromEntity(target);
-        }
-        if (linkedUser(target.getId()) != null) {
-            throw new AccountConflictException("ROLE_MANAGED_BY_HOTEL_USERS",
-                    "Vai trò nghiệp vụ của tài khoản đã liên kết được quản lý trong hotel.users.");
-        }
-        if (ADMIN.equals(target.getVaiTro()) && ACTIVE.equals(target.getTrangThai())) {
-            requireAnotherActiveAdmin(target.getId());
-        }
+        Long linked=linkedUser(target.getId());
+        if(linked!=null){
+            var linkedRole=jdbc.query("""
+                SELECT r.code,u.branch_id FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id
+                WHERE u.id=? FOR UPDATE OF u
+                """,(rs,row)->new AbstractMap.SimpleImmutableEntry<>(rs.getString(1),rs.getObject(2,Long.class)),linked)
+                .stream().findFirst().orElseThrow(()->new AccountConflictException("LINKED_USER_MISSING","Linked business account no longer exists."));
+            String currentBusinessRole=linkedRole.getKey();Long currentBranch=linkedRole.getValue();
+            if(!List.of("ADMIN","RECEPTIONIST","HOUSEKEEPING").contains(currentBusinessRole)){
+                if(newRole.equals(target.getVaiTro())&&requestedBranch==null)return AccountProfileResponseDTO.fromEntity(target);
+                throw new AccountConflictException("ROLE_MANAGED_BY_HOTEL_USERS","This linked customer role cannot be changed through staff role management.");
+            }
+            String desiredBusinessRole=switch(newRole){
+                case "ROLE_ADMIN" -> "ADMIN";
+                case "ROLE_RECEPTIONIST" -> "RECEPTIONIST";
+                case "ROLE_HOUSEKEEPING" -> "HOUSEKEEPING";
+                default -> throw new AccountConflictException("STAFF_ROLE_REQUIRED","A linked staff account must remain Admin, receptionist or housekeeping.");
+            };
+            Long desiredBranch;
+            if("ADMIN".equals(desiredBusinessRole)){
+                if(requestedBranch!=null)throw new AccountConflictException("ADMIN_BRANCH_NOT_ALLOWED","Chain Admin accounts cannot be assigned to a branch.");
+                desiredBranch=null;
+            }else{
+                desiredBranch=requestedBranch!=null?requestedBranch:
+                        (List.of("RECEPTIONIST","HOUSEKEEPING").contains(currentBusinessRole)?currentBranch:null);
+                if(desiredBranch==null || jdbc.query("SELECT id FROM hotel.branches WHERE id=? AND active AND deleted_at IS NULL FOR SHARE",
+                        (rs,row)->rs.getLong(1),desiredBranch).isEmpty())
+                    throw new AccountConflictException("ACTIVE_BRANCH_REQUIRED","Select an active branch for receptionist or housekeeping staff.");
+            }
+            if(target.getVaiTro().equals(newRole)&&currentBusinessRole.equals(desiredBusinessRole)&&Objects.equals(currentBranch,desiredBranch))
+                return AccountProfileResponseDTO.fromEntity(target);
+            if(ADMIN.equals(target.getVaiTro())&&ACTIVE.equals(target.getTrangThai())&& !"ROLE_ADMIN".equals(newRole))
+                requireAnotherActiveAdmin(target.getId());
 
-        String before = target.getVaiTro();
-        target.setVaiTro(newRole);
-        target.revokeTokens();
-        Account saved = accountRepository.saveAndFlush(target);
-        audit(actorId, target.getId(), "ACCOUNT_ROLE_CHANGED", "vai_tro", before, newRole);
+            String before=jdbc.queryForObject("SELECT jsonb_build_object('role',r.code,'branchId',u.branch_id)::text FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id WHERE u.id=?",String.class,linked);
+            Long roleId=jdbc.query("SELECT id FROM hotel.roles WHERE code=? FOR SHARE",(rs,row)->rs.getLong(1),desiredBusinessRole).stream().findFirst()
+                    .orElseThrow(()->new AccountConflictException("STAFF_ROLE_NOT_CONFIGURED","Required business role is not configured."));
+            jdbc.update("UPDATE hotel.users SET role_id=?,branch_id=? WHERE id=?",roleId,desiredBranch,linked);
+            String after=jdbc.queryForObject("SELECT jsonb_build_object('role',r.code,'branchId',u.branch_id)::text FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id WHERE u.id=?",String.class,linked);
+            Long actorUser=linkedUser(actorId);
+            jdbc.update("INSERT INTO hotel.audit_logs(actor_id,action,entity_name,entity_id,before_data,after_data,ip) VALUES(?, 'STAFF_ROLE_SCOPE_CHANGED','users',?,?::jsonb,?::jsonb,?::inet)",
+                    actorUser,linked,before,after,com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
+            String oldRole=target.getVaiTro();target.setVaiTro(newRole);target.revokeTokens();
+            Account saved=accountRepository.saveAndFlush(target);
+            audit(actorId,target.getId(),"ACCOUNT_ROLE_CHANGED","vai_tro",oldRole,newRole);
+            return AccountProfileResponseDTO.fromEntity(saved);
+        }
+        if(newRole.equals(target.getVaiTro()))return AccountProfileResponseDTO.fromEntity(target);
+        if(ADMIN.equals(target.getVaiTro())&&ACTIVE.equals(target.getTrangThai()))requireAnotherActiveAdmin(target.getId());
+        String before=target.getVaiTro();target.setVaiTro(newRole);target.revokeTokens();
+        Account saved=accountRepository.saveAndFlush(target);
+        audit(actorId,target.getId(),"ACCOUNT_ROLE_CHANGED","vai_tro",before,newRole);
         return AccountProfileResponseDTO.fromEntity(saved);
     }
 

@@ -34,4 +34,23 @@ public class JdbcBranchRepository implements BranchRepository {
                 i.name(),i.address(),i.city(),i.phone(),i.checkinTime(),i.checkoutTime(),before.id());
         audit(before.id(),actor,"BRANCH_UPDATED",snapshot);return find(before.id(),false);
     }
+    public boolean hasReservationsBlockingDeactivation(long branchId){
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(
+              SELECT 1 FROM hotel.reservations r JOIN hotel.branches b ON b.id=r.branch_id
+              WHERE r.branch_id=? AND (
+                r.status='CHECKED_IN'
+                OR (r.status='CONFIRMED' AND r.check_in >= (clock_timestamp() AT TIME ZONE b.timezone)::date)
+                OR (r.status='PENDING_PAYMENT' AND r.hold_expires_at>clock_timestamp()
+                    AND r.check_in >= (clock_timestamp() AT TIME ZONE b.timezone)::date)
+              )
+            )
+            """,Boolean.class,branchId));
+    }
+    public Branch deactivate(Branch before,long actor){
+        if(!before.active())return before;
+        String snapshot=jdbc.queryForObject("SELECT to_jsonb(b)::text FROM hotel.branches b WHERE id=?",String.class,before.id());
+        jdbc.update("UPDATE hotel.branches SET active=false,version=version+1 WHERE id=?",before.id());
+        audit(before.id(),actor,"BRANCH_DEACTIVATED",snapshot);return find(before.id(),false);
+    }
 }

@@ -48,4 +48,13 @@ public class BranchService {
         if(before.version()!=expectedVersion)throw new BookingReadException(409,"STALE_BRANCH_VERSION","Chi nhánh đã thay đổi; vui lòng tải lại.");
         try{return repository.update(before,values,actor);}catch(DataIntegrityViolationException ex){throw duplicate(ex);}
     }
+    @Transactional
+    public Branch deactivate(long id,Long expectedVersion,String email,JwtTokenProvider.Session session){
+        long actor=actor(email,session);var before=repository.find(id,true);
+        if(!before.active())return before;
+        if(expectedVersion==null||expectedVersion<0)throw new BranchValidationException(400,Map.of("expectedVersion","Cần phiên bản chi nhánh hiện tại."));
+        if(before.version()!=expectedVersion)throw new BookingReadException(409,"STALE_BRANCH_VERSION","Chi nhánh đã thay đổi; vui lòng tải lại.");
+        if(repository.hasReservationsBlockingDeactivation(id))throw new BookingReadException(409,"BRANCH_HAS_ACTIVE_RESERVATIONS","Chi nhánh còn khách đang lưu trú hoặc đơn sắp đến cần được phục vụ.");
+        return repository.deactivate(before,actor);
+    }
 }

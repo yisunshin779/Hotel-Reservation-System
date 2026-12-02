@@ -26,4 +26,7 @@ public class BranchController {
     public Branch create(@RequestBody Request body,Authentication auth){return service.create(body.values(),auth.getName(),session(auth));}
     @PutMapping("/{id}")
     public Branch update(@PathVariable long id,@RequestBody Request body,Authentication auth){return service.update(id,body.expectedVersion(),body.values(),auth.getName(),session(auth));}
+    @PostMapping("/{id}/deactivate")
+    public Branch deactivate(@PathVariable long id,@RequestBody Version body,Authentication auth){return service.deactivate(id,body==null?null:body.expectedVersion(),auth.getName(),session(auth));}
+    public record Version(Long expectedVersion){}
 }

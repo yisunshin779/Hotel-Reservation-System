@@ -19,27 +19,29 @@ public class PromotionService {
     private long actor(String email,JwtTokenProvider.Session session){return identities.requireAdmin(email,session==null?null:session.accountId(),session==null?null:session.version());}
     private static boolean money(BigDecimal n){return n!=null&&n.signum()>=0&&n.scale()<=2&&n.precision()-n.scale()<=12;}
     private PromotionData validate(PromotionData d){
-        if(d==null)throw invalid(Map.of("data","Thiếu thông tin khuyến mãi."));
+        if(d==null)throw invalid(Map.of("data","Promotion data is required."));
         var errors=new LinkedHashMap<String,String>();
-        if(d.code()==null||d.code().isBlank()||d.code().length()>40)errors.put("code","Mã bắt buộc, tối đa 40 ký tự.");
-        if(d.name()==null||d.name().isBlank()||d.name().length()>150)errors.put("name","Tên bắt buộc, tối đa 150 ký tự.");
-        if(d.kind()==null)errors.put("kind","Cần chọn PERCENT hoặc FIXED.");
-        if(!money(d.amount())||d.amount().signum()==0)errors.put("amount","Mức giảm phải dương, tối đa 12 chữ số nguyên và 2 chữ số thập phân.");
-        else if(d.kind()==PromotionData.DiscountType.PERCENT&&d.amount().compareTo(new BigDecimal("100"))>0)errors.put("amount","Phần trăm giảm không vượt 100.");
-        if(d.maxDiscount()!=null&&!money(d.maxDiscount()))errors.put("maxDiscount","Trần giảm phải không âm và đúng định dạng tiền.");
-        if(d.startsAt()==null)errors.put("startsAt","Thiếu thời điểm bắt đầu.");
-        if(d.endsAt()==null||d.startsAt()!=null&&!d.endsAt().isAfter(d.startsAt()))errors.put("endsAt","Kết thúc phải sau bắt đầu.");
-        if(d.maxUses()!=null&&d.maxUses()<=0)errors.put("maxUses","Tổng lượt phải dương khi có giới hạn.");
-        if(d.perCustomerLimit()!=null&&d.perCustomerLimit()<=0)errors.put("perCustomerLimit","Lượt mỗi khách phải dương khi có giới hạn.");
-        var c=d.condition()==null?new PromotionCondition(BigDecimal.ZERO,1,Set.of(),null):d.condition();
+        if(d.code()==null||d.code().isBlank()||d.code().length()>40)errors.put("code","Code is required, maximum 40 characters.");
+        if(d.name()==null||d.name().isBlank()||d.name().length()>150)errors.put("name","Name is required, maximum 150 characters.");
+        if(d.kind()==null)errors.put("kind","Choose PERCENT or FIXED.");
+        if(!money(d.amount())||d.amount().signum()==0)errors.put("amount","Discount must be positive and valid money.");
+        else if(d.kind()==PromotionData.DiscountType.PERCENT&&d.amount().compareTo(new BigDecimal("100"))>0)errors.put("amount","Percent discount cannot exceed 100.");
+        if(d.maxDiscount()!=null&&!money(d.maxDiscount()))errors.put("maxDiscount","Maximum discount must be valid nonnegative money.");
+        if(d.startsAt()==null)errors.put("startsAt","Start time is required.");
+        if(d.endsAt()==null||d.startsAt()!=null&&!d.endsAt().isAfter(d.startsAt()))errors.put("endsAt","End time must be after start time.");
+        if(d.maxUses()!=null&&d.maxUses()<=0)errors.put("maxUses","Total use limit must be positive.");
+        if(d.perCustomerLimit()!=null&&d.perCustomerLimit()<=0)errors.put("perCustomerLimit","Per-customer limit must be positive.");
+        var c=d.condition()==null?new PromotionCondition(BigDecimal.ZERO,1,Set.of(),"ALL_CUSTOMERS"):d.condition();
         BigDecimal min=c.minOrder()==null?BigDecimal.ZERO:c.minOrder();int nights=c.minNights()==null?1:c.minNights();
         var rooms=c.roomTypeIds()==null?Set.<Long>of():c.roomTypeIds();
-        if(!money(min))errors.put("condition.minOrder","Giá trị đơn tối thiểu không âm và đúng định dạng tiền.");
-        if(nights<=0)errors.put("condition.minNights","Số đêm tối thiểu phải dương.");
-        if(rooms.stream().anyMatch(id->id==null||id<=0))errors.put("condition.roomTypeIds","Mã loại phòng không hợp lệ.");
-        if(c.customerScope()!=null&&!c.customerScope().isBlank())errors.put("condition.customerScope","Quy tắc nhóm khách đang chờ xác định theo báo cáo; chưa hỗ trợ điều kiện này.");
+        if(!money(min))errors.put("condition.minOrder","Minimum order must be valid nonnegative money.");
+        if(nights<=0)errors.put("condition.minNights","Minimum nights must be positive.");
+        if(rooms.stream().anyMatch(id->id==null||id<=0))errors.put("condition.roomTypeIds","Room type ID is invalid.");
+        String scope=c.customerScope()==null||c.customerScope().isBlank()?"ALL_CUSTOMERS":c.customerScope().strip().toUpperCase(Locale.ROOT);
+        if(!Set.of("ALL_CUSTOMERS","FIRST_TIME_CUSTOMERS","RETURNING_CUSTOMERS","FREQUENT_CUSTOMERS","VIP").contains(scope))
+            errors.put("condition.customerScope","Choose ALL_CUSTOMERS, FIRST_TIME_CUSTOMERS, RETURNING_CUSTOMERS, FREQUENT_CUSTOMERS or VIP.");
         if(!errors.isEmpty())throw invalid(errors);
-        return new PromotionData(d.code().strip(),d.name().strip(),d.kind(),d.amount(),d.maxDiscount(),d.startsAt(),d.endsAt(),d.maxUses(),d.perCustomerLimit(),new PromotionCondition(min,nights,Set.copyOf(rooms),null));
+        return new PromotionData(d.code().strip(),d.name().strip(),d.kind(),d.amount(),d.maxDiscount(),d.startsAt(),d.endsAt(),d.maxUses(),d.perCustomerLimit(),new PromotionCondition(min,nights,Set.copyOf(rooms),scope));
     }
     private static PromotionManagementException invalid(Map<String,String> fields){return new PromotionManagementException(400,"INVALID_PROMOTION","Thông tin khuyến mãi không hợp lệ.",fields);}
     private Promotion locked(long id,Long version){

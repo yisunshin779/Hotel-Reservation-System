@@ -38,7 +38,8 @@ public class BookingPlacementService {
         var quote=shared.quote(request,customer.id(),true);
         if(!quote.promotion().valid())throw new BookingReadException(409,quote.promotion().code(),quote.promotion().message());
         if(!quote.quoteToken().equals(token))throw new BookingReadException(409,"BOOKING_QUOTE_CHANGED","Báo giá đã thay đổi; vui lòng xem lại trước khi xác nhận.");
-        var receipt=shared.create(customer.id(),request,quote,"ONLINE",request.paymentMode()==BookingPlacement.PaymentMode.PAY_AT_HOTEL);
+        boolean zeroTotal=quote.total().signum()==0;
+        var receipt=shared.create(customer.id(),request,quote,"ONLINE",request.paymentMode()==BookingPlacement.PaymentMode.PAY_AT_HOTEL||zeroTotal);
         return repository.recordConfirmation(customer,request,key,fingerprint,receipt);
     }
 }
