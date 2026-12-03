@@ -34,18 +34,29 @@ public class JdbcBranchRepository implements BranchRepository {
                 i.name(),i.address(),i.city(),i.phone(),i.checkinTime(),i.checkoutTime(),before.id());
         audit(before.id(),actor,"BRANCH_UPDATED",snapshot);return find(before.id(),false);
     }
-    public boolean hasReservationsBlockingDeactivation(long branchId){
-        return Boolean.TRUE.equals(jdbc.queryForObject("""
-            SELECT EXISTS(
-              SELECT 1 FROM hotel.reservations r JOIN hotel.branches b ON b.id=r.branch_id
-              WHERE r.branch_id=? AND (
-                r.status='CHECKED_IN'
-                OR (r.status='CONFIRMED' AND r.check_in >= (clock_timestamp() AT TIME ZONE b.timezone)::date)
-                OR (r.status='PENDING_PAYMENT' AND r.hold_expires_at>clock_timestamp()
-                    AND r.check_in >= (clock_timestamp() AT TIME ZONE b.timezone)::date)
-              )
+    // D-2026-12-02-03. One statement returns the decision, the total and the first rows: a single snapshot and one
+    // fixed instant (MATERIALIZED, so clock_timestamp() is read once), so a hold expiring meanwhile cannot make the
+    // total and the list disagree. count(*) OVER () is computed before LIMIT, over every blocking reservation.
+    private static final String BLOCKING="""
+            WITH fixed AS MATERIALIZED (SELECT clock_timestamp() AS at)
+            SELECT r.id,r.code,r.status::text AS status,r.check_in,r.check_out,r.hold_expires_at,count(*) OVER () AS total
+            FROM hotel.reservations r JOIN hotel.branches b ON b.id=r.branch_id CROSS JOIN fixed f
+            WHERE r.branch_id=? AND (
+              r.status='CHECKED_IN'
+              OR (r.status='CONFIRMED' AND r.check_in >= (f.at AT TIME ZONE b.timezone)::date)
+              OR (r.status='PENDING_PAYMENT' AND r.hold_expires_at>f.at
+                  AND r.check_in >= (f.at AT TIME ZONE b.timezone)::date)
             )
-            """,Boolean.class,branchId));
+            ORDER BY r.check_in,r.id LIMIT ?
+            """;
+    public BlockingReservations reservationsBlockingDeactivation(long branchId,int limit){
+        long[] total={0};
+        var listed=jdbc.query(BLOCKING,(rs,row)->{total[0]=rs.getLong("total");
+                return new com.Hotel.Module_ChiNhanh.entity.BranchDeactivationBlockedException.BlockingReservation(
+                        rs.getLong("id"),rs.getString("code"),rs.getString("status"),"CHECKED_IN".equals(rs.getString("status"))?"IN_HOUSE":"UPCOMING",
+                        rs.getDate("check_in").toLocalDate(),rs.getDate("check_out").toLocalDate(),
+                        rs.getTimestamp("hold_expires_at")==null?null:rs.getTimestamp("hold_expires_at").toInstant());},branchId,limit);
+        return new BlockingReservations(total[0],listed);
     }
     public Branch deactivate(Branch before,long actor){
         if(!before.active())return before;

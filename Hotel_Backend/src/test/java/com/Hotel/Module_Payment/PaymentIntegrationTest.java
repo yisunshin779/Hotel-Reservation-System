@@ -354,6 +354,84 @@ class PaymentIntegrationTest {
         assertEquals("FAILED",paymentStatus(qr.intent().id()));
         assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.payments WHERE reservation_id=? AND status='PAID'",Integer.class,id));
         assertEquals(0,count("booking_confirmation_requests"));
+        assertEquals(1,expiryNotices(id));
+    }
+
+    // ---- OC-07.03 / UC08 5a: customer notice for a hold cancelled by the expiry job ----
+    private int expiryNotices(long id) {
+        return jdbc.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests WHERE reservation_id=? AND event_key=?",Integer.class,id,"HOLD_EXPIRED:"+id);
+    }
+    private String code(long id) { return jdbc.queryForObject("SELECT code FROM hotel.reservations WHERE id=?",String.class,id); }
+
+    @Test void expiryQueuesOneNoticeWithTheCancellationAndRepeatedOrConcurrentRunsDoNotDuplicateIt() throws Exception {
+        addRooms(1);
+        jdbc.update("INSERT INTO hotel.promotions(code,name,kind,amount,starts_at,ends_at) VALUES('V37','V37','FIXED',10,now()-interval '1 day',now()+interval '1 day')");
+        long id=jdbc.queryForObject("SELECT hotel.make_reservation(1,1,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date+2,"
+            +"'[{\"room_type_id\":1,\"quantity\":1}]'::jsonb,?,false,'ONLINE','V37')",Long.class,"EXP-"+UUID.randomUUID());
+        var qr=select(id,PaymentMethod.QR,PaymentPlan.FULL);
+        long live=reservation(); // still inside its hold: neither cancelled nor notified
+        expireNow(id);
+        // A rolled-back run leaves no notice and no partial cancellation.
+        new TransactionTemplate(manager).executeWithoutResult(status->{
+            assertEquals(1,jdbc.queryForObject("SELECT hotel.expire_holds()",Integer.class));
+            assertEquals(1,expiryNotices(id));
+            status.setRollbackOnly();
+        });
+        assertEquals("PENDING_PAYMENT",state(id)); assertEquals(0,expiryNotices(id));
+        assertEquals("ACTIVE",intentState(qr.intent().id()));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.promotion_usages WHERE reservation_id=? AND reversed_at IS NOT NULL",Integer.class,id));
+        // Two job runs at the same time: one cancels and queues the notice, the other skips the locked row.
+        var pool=Executors.newFixedThreadPool(2); var start=new CountDownLatch(1);
+        try {
+            var runs=new ArrayList<Future<Integer>>();
+            for(int i=0;i<2;i++) runs.add(pool.submit(()->{assertTrue(start.await(10,TimeUnit.SECONDS));
+                return new TransactionTemplate(manager).execute(status->jdbc.queryForObject("SELECT hotel.expire_holds()",Integer.class));}));
+            start.countDown();
+            int cancelled=0; for(var run:runs) cancelled+=run.get(20,TimeUnit.SECONDS);
+            assertEquals(1,cancelled);
+        } finally {pool.shutdownNow();}
+        new PaymentHoldExpiryJob(jdbc).expire(); new PaymentHoldExpiryJob(jdbc).expire();
+        assertEquals(0,jdbc.queryForObject("SELECT hotel.expire_holds()",Integer.class));
+        // The notice exists exactly once, next to the cancellation, inventory release, promotion reversal and released QR.
+        assertEquals(1,expiryNotices(id));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests WHERE reservation_id=?",Integer.class,id));
+        assertEquals("CANCELLED",state(id));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE action='CANCEL_RESERVATION' AND entity_id=?",Integer.class,id));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.promotion_usages WHERE reservation_id=? AND reversed_at IS NOT NULL",Integer.class,id));
+        assertEquals("CANCELLED",intentState(qr.intent().id())); assertEquals("FAILED",paymentStatus(qr.intent().id()));
+        assertEquals(1,jdbc.queryForObject("SELECT hotel.available_count(1,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)",Integer.class));
+        assertEquals("PENDING",jdbc.queryForObject("SELECT status FROM hotel.reservation_notice_requests WHERE event_key=?",String.class,"HOLD_EXPIRED:"+id));
+        assertTrue(jdbc.queryForObject("SELECT subject FROM hotel.reservation_notice_requests WHERE event_key=?",String.class,"HOLD_EXPIRED:"+id).contains(code(id)));
+        assertEquals("PENDING_PAYMENT",state(live)); assertEquals(0,expiryNotices(live));
+        // The outbox worker delivers it once to the customer's address.
+        var captor=org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+        assertEquals(1,dispatcher.dispatchOnce());
+        org.mockito.Mockito.verify(mail).send(captor.capture());
+        assertArrayEquals(new String[]{"guest@test"},captor.getValue().getTo());
+        assertTrue(captor.getValue().getSubject().contains(code(id)));
+        assertTrue(captor.getValue().getText().contains("hủy"));
+        assertEquals("SENT",jdbc.queryForObject("SELECT status FROM hotel.reservation_notice_requests WHERE event_key=?",String.class,"HOLD_EXPIRED:"+id));
+        assertEquals(0,dispatcher.dispatchOnce());
+        org.mockito.Mockito.verify(mail,org.mockito.Mockito.times(1)).send(org.mockito.ArgumentMatchers.any(org.springframework.mail.SimpleMailMessage.class));
+    }
+
+    @Test void paidReservationsReceiveTheirConfirmationAndNeverTheExpiryNotice() {
+        addRooms(1);
+        long qrPaid=reservation(); var qr=select(qrPaid,PaymentMethod.QR,PaymentPlan.FULL);
+        payments.confirmQr(qrPaid,qr.intent().id(),guest());
+        long cash=reservation(); select(cash,PaymentMethod.CASH,PaymentPlan.FULL);
+        // The hold deadline passing after payment does not make either reservation expire.
+        expireNow(qrPaid); expireNow(cash);
+        assertEquals(0,jdbc.queryForObject("SELECT hotel.expire_holds()",Integer.class));
+        new PaymentHoldExpiryJob(jdbc).expire();
+        assertEquals("CONFIRMED",state(qrPaid)); assertEquals("CONFIRMED",state(cash));
+        assertEquals(0,expiryNotices(qrPaid)); assertEquals(0,expiryNotices(cash));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests WHERE event_key LIKE 'HOLD_EXPIRED:%'",Integer.class));
+        assertEquals(2,count("booking_confirmation_requests"));
+        var captor=org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+        assertEquals(2,dispatcher.dispatchOnce());
+        org.mockito.Mockito.verify(mail,org.mockito.Mockito.times(2)).send(captor.capture());
+        for(var message:captor.getAllValues()) assertTrue(message.getSubject().startsWith("Xác nhận đặt phòng"),message.getSubject());
     }
 
     @Test void qrConfirmationWinningTheLockMakesExpirySkipTheReservation() throws Exception {
@@ -378,6 +456,7 @@ class PaymentIntegrationTest {
         assertEquals(0,jdbc.queryForObject("SELECT hotel.expire_holds()",Integer.class));
         assertEquals("CONFIRMED",state(id)); assertEquals("COMPLETED",intentState(qr.intent().id()));
         assertEquals("PAID",paymentStatus(qr.intent().id()));
+        assertEquals(0,expiryNotices(id));
     }
 
     // ---- #14 booking confirmation and invoice delivery worker ----

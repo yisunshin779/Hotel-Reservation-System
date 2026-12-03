@@ -114,6 +114,10 @@ public class JdbcReservationChangeRepository implements ReservationChangeReposit
                         AND p.status IN ('PENDING','UNPAID') RETURNING i.payment_id)
                 UPDATE hotel.payments p SET status='FAILED' FROM invalidated i WHERE p.id=i.payment_id
                 """,context.id());
+        // UC20 rule booked per room type (D-2026-12-03-01): kept for a type that stays on the reservation, even when NULL.
+        var bookedNoShowRules=new HashMap<Long,Integer>();
+        jdbc.query("SELECT room_type_id,no_show_fee_nights FROM hotel.reservation_details WHERE reservation_id=?",
+                rs->{bookedNoShowRules.put(rs.getLong(1),(Integer)rs.getObject(2));},context.id());
         jdbc.update("DELETE FROM hotel.reservation_nights n USING hotel.reservation_details d WHERE n.reservation_detail_id=d.id AND d.reservation_id=?",context.id());
         jdbc.update("DELETE FROM hotel.reservation_details WHERE reservation_id=?",context.id());
         for(var room:quote.rooms()) {
@@ -126,6 +130,8 @@ public class JdbcReservationChangeRepository implements ReservationChangeReposit
             jdbc.update("UPDATE hotel.reservation_details SET free_cancel_hours=?,cancellation_fee_percent=? WHERE id=?",
                     room.cancellationPolicy()==null?null:room.cancellationPolicy().freeBeforeHours(),
                     room.cancellationPolicy()==null?null:room.cancellationPolicy().lateFeePercent(),detail);
+            if(bookedNoShowRules.containsKey(room.roomTypeId()))
+                jdbc.update("UPDATE hotel.reservation_details SET no_show_fee_nights=? WHERE id=?",bookedNoShowRules.get(room.roomTypeId()),detail);
             for(var night:room.nights())jdbc.update("INSERT INTO hotel.reservation_nights(reservation_detail_id,room_type_id,stay_date,quantity,nightly_price) VALUES(?,?,?,?,?)",
                     detail,room.roomTypeId(),night.date(),room.quantity(),night.price());
         }

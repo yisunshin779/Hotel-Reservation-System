@@ -1938,9 +1938,11 @@ class AccountBookingIntegrationTest {
                 """,Long.class,reviewed,type);
         var reviewCreated=legacy.queryForObject("SELECT created_at FROM hotel.reviews WHERE id=?",java.sql.Timestamp.class,oldReview);
 
-        assertEquals(25, flyway.migrate().migrationsExecuted);
+        assertEquals(28, flyway.migrate().migrationsExecuted);
         assertEquals(0, flyway.migrate().migrationsExecuted);
-        assertEquals("36", flyway.info().current().getVersion().getVersion());
+        assertEquals("39", flyway.info().current().getVersion().getVersion());
+        // V37 notifies holds cancelled from now on; a hold expired before the upgrade is not notified retroactively.
+        assertEquals(0, legacy.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests WHERE reservation_id=?", Integer.class, held));
         var preserved=legacy.queryForMap("SELECT * FROM hotel.reviews WHERE id=?",oldReview);
         assertEquals(4,preserved.get("score"));assertEquals(3,preserved.get("cleanliness"));assertEquals(5,preserved.get("service_score"));
         assertEquals("Legacy review",preserved.get("content"));assertEquals(reviewCreated,preserved.get("created_at"));
@@ -2790,6 +2792,127 @@ class AccountBookingIntegrationTest {
         assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.reservations WHERE code=?",Integer.class,code));
     }
 
+    /** OC-30.02 / UC30 2a: the 409 lists exactly the reservations that block, under the same condition. */
+    @Test
+    void branchDeactivationListsExactlyTheReservationsThatBlockIt() throws Exception {
+        long[] fixture=stayFixture("Branch blocking list",8);long branch=fixture[0],type=fixture[1];
+        long adminUser=fixtureUser("branch-blocking-admin@example.test","!",role("ADMIN"),null);
+        String admin=linkedBearer("branch-blocking-admin-login@example.test",adminUser);
+        String manager=linkedBearer("branch-blocking-manager-login@example.test",fixtureUser("branch-blocking-manager@example.test","!",role("MANAGER"),branch));
+        String staff=linkedBearer("branch-blocking-staff-login@example.test",fixtureUser("branch-blocking-staff@example.test","!",role("RECEPTIONIST"),branch));
+        long customer=jdbc.queryForObject("INSERT INTO hotel.customers(full_name,email) VALUES('Blocking guest','branch-blocking-guest@example.test') RETURNING id",Long.class);
+        java.util.function.BiFunction<String,String,Long> reservation=(status,dates)->jdbc.queryForObject(
+                "INSERT INTO hotel.reservations(code,branch_id,customer_id,check_in,check_out,status,hold_expires_at) VALUES(?,?,?,"+dates+",?::hotel.reservation_status,"
+                +("PENDING_PAYMENT".equals(status)?"clock_timestamp()+interval '10 minutes'":"NULL")+") RETURNING id",
+                Long.class,"BLOCK-"+UUID.randomUUID().toString().substring(0,18),branch,customer,status);
+        String today="(clock_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date";
+        long inHouse=reservation.apply("CHECKED_IN",today+"-2,"+today+"+1");      // arrived before today, still staying
+        long arrivingToday=reservation.apply("CONFIRMED",today+","+today+"+2");
+        long upcoming=reservation.apply("CONFIRMED",today+"+3,"+today+"+4");
+        long liveHold=reservation.apply("PENDING_PAYMENT",today+"+4,"+today+"+5");
+        List<Long> notBlocking=new java.util.ArrayList<>();
+        long expiredHold=reservation.apply("PENDING_PAYMENT",today+"+5,"+today+"+6");
+        jdbc.update("UPDATE hotel.reservations SET hold_expires_at=clock_timestamp()-interval '1 minute' WHERE id=?",expiredHold);notBlocking.add(expiredHold);
+        notBlocking.add(reservation.apply("CONFIRMED",today+"-1,"+today+"+1")); // arrival day passed without check-in: UC20 no-show scope
+        notBlocking.add(reservation.apply("CANCELLED",today+"+2,"+today+"+3"));
+        notBlocking.add(reservation.apply("NO_SHOW",today+"-1,"+today+"+1"));
+        notBlocking.add(reservation.apply("CHECKED_OUT",today+"-3,"+today+"-1"));
+        String url="/api/v1/management/branches/"+branch+"/deactivate";
+        // Admin scope only.
+        for(String other:List.of(manager,staff))
+            mvc.perform(post(url).header("Authorization",other).contentType("application/json").content("{\"expectedVersion\":0}")).andExpect(status().isForbidden());
+        long audits=jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs",Long.class);
+        String body=mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":0}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("BRANCH_HAS_ACTIVE_RESERVATIONS"))
+                .andExpect(jsonPath("$.message").exists()).andExpect(jsonPath("$.affectedBookingCount").value(4))
+                .andReturn().getResponse().getContentAsString();
+        var listed=json.readTree(body).path("affectedBookings");
+        assertEquals(List.of(inHouse,arrivingToday,upcoming,liveHold),
+                java.util.stream.StreamSupport.stream(listed.spliterator(),false).map(n->n.path("id").asLong()).toList(),"ordered by arrival date");
+        assertEquals("IN_HOUSE",listed.get(0).path("blockReason").asText());assertEquals("CHECKED_IN",listed.get(0).path("status").asText());
+        assertEquals("UPCOMING",listed.get(1).path("blockReason").asText());assertEquals("CONFIRMED",listed.get(2).path("status").asText());
+        assertEquals("PENDING_PAYMENT",listed.get(3).path("status").asText());assertFalse(listed.get(3).path("holdExpiresAt").isNull());
+        assertEquals(jdbc.queryForObject("SELECT code FROM hotel.reservations WHERE id=?",String.class,upcoming),listed.get(2).path("code").asText());
+        assertEquals(jdbc.queryForObject("SELECT check_in::text FROM hotel.reservations WHERE id=?",String.class,inHouse),listed.get(0).path("checkIn").asText());
+        for(var node:listed)assertFalse(notBlocking.contains(node.path("id").asLong()));
+        assertTrue(jdbc.queryForObject("SELECT active FROM hotel.branches WHERE id=?",Boolean.class,branch));
+        assertEquals(0,jdbc.queryForObject("SELECT version FROM hotel.branches WHERE id=?",Integer.class,branch));
+        assertEquals(audits,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs",Long.class),"a refused deactivation writes no audit");
+        // expectedVersion is still checked first.
+        mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":3}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_BRANCH_VERSION")).andExpect(jsonPath("$.affectedBookings").doesNotExist());
+
+        // Once served, a booking being created concurrently is still caught: the deactivation waits for it and lists it.
+        jdbc.update("UPDATE hotel.reservations SET status='CHECKED_OUT' WHERE id=?",inHouse);
+        jdbc.update("UPDATE hotel.reservations SET status='CANCELLED' WHERE id IN (?,?,?)",arrivingToday,upcoming,liveHold);
+        LocalDate from=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(9);
+        var created=new CountDownLatch(1);var release=new CountDownLatch(1);var pool=Executors.newFixedThreadPool(2);
+        try{
+            var booking=pool.submit(()->new org.springframework.transaction.support.TransactionTemplate(transactions).execute(status->{
+                long id=jdbc.queryForObject("SELECT hotel.make_reservation(?,?,?,?,jsonb_build_array(jsonb_build_object('room_type_id',?::bigint,'quantity',1)),?)",
+                        Long.class,customer,branch,from,from.plusDays(1),type,"BLOCK-RACE-"+UUID.randomUUID().toString().substring(0,12));
+                created.countDown();
+                try{assertTrue(release.await(10,TimeUnit.SECONDS));}catch(InterruptedException ex){throw new IllegalStateException(ex);}
+                return id;
+            }));
+            assertTrue(created.await(10,TimeUnit.SECONDS));
+            var deactivation=pool.submit(()->mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":0}"))
+                    .andReturn().getResponse());
+            waitUntil("deactivation did not wait for the booking transaction",
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%FROM hotel.branches b WHERE b.id=%FOR UPDATE OF b%'");
+            release.countDown();
+            long raced=booking.get(15,TimeUnit.SECONDS);var response=deactivation.get(15,TimeUnit.SECONDS);
+            assertEquals(409,response.getStatus());
+            var raceList=json.readTree(response.getContentAsString());
+            assertEquals(1,raceList.path("affectedBookingCount").asInt());assertEquals(raced,raceList.path("affectedBookings").get(0).path("id").asLong());
+            assertTrue(jdbc.queryForObject("SELECT active FROM hotel.branches WHERE id=?",Boolean.class,branch));
+            jdbc.update("UPDATE hotel.reservations SET status='CANCELLED' WHERE id=?",raced);
+        }finally{release.countDown();pool.shutdownNow();}
+        // Nothing blocks any more: soft deactivation succeeds with one audit and keeps every reservation.
+        mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":0}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false)).andExpect(jsonPath("$.version").value(1));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_name='branches' AND entity_id=? AND action='BRANCH_DEACTIVATED' AND actor_id=?",Integer.class,branch,adminUser));
+        assertEquals(10,jdbc.queryForObject("SELECT count(*) FROM hotel.reservations WHERE branch_id=?",Integer.class,branch));
+    }
+
+    /** P2: total and list come from one statement; above 200 the list is capped while the total stays complete. */
+    @Test
+    void branchDeactivationTotalAndListAgreeAboveTheListLimitAndAcrossAHoldExpiry() throws Exception {
+        long[] fixture=stayFixture("Branch blocking limit",1);long branch=fixture[0];
+        String admin=linkedBearer("branch-limit-admin-login@example.test",fixtureUser("branch-limit-admin@example.test","!",role("ADMIN"),null));
+        long customer=jdbc.queryForObject("INSERT INTO hotel.customers(full_name,email) VALUES('Limit guest','branch-limit-guest@example.test') RETURNING id",Long.class);
+        String prefix="LIM-"+UUID.randomUUID().toString().substring(0,8)+"-",today="(clock_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date";
+        jdbc.update("INSERT INTO hotel.reservations(code,branch_id,customer_id,check_in,check_out,status) SELECT ?||g,?,?,"+today+"+(g%30),"+today+"+(g%30)+1,'CONFIRMED' FROM generate_series(1,205) g",
+                prefix,branch,customer);
+        jdbc.update("INSERT INTO hotel.reservations(code,branch_id,customer_id,check_in,check_out,status) SELECT ?||'X'||g,?,?,"+today+"+1,"+today+"+2,'CANCELLED' FROM generate_series(1,3) g",
+                prefix,branch,customer);
+        String url="/api/v1/management/branches/"+branch+"/deactivate";
+        var body=json.readTree(mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":0}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("BRANCH_HAS_ACTIVE_RESERVATIONS")).andExpect(jsonPath("$.message").exists())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(205,body.path("affectedBookingCount").asInt(),"the total counts every blocking reservation");
+        var listed=java.util.stream.StreamSupport.stream(body.path("affectedBookings").spliterator(),false).map(n->n.path("id").asLong()).toList();
+        assertEquals(jdbc.queryForList("SELECT id FROM hotel.reservations WHERE branch_id=? AND status='CONFIRMED' ORDER BY check_in,id LIMIT 200",Long.class,branch),listed,
+                "the list keeps the first 200 by arrival date");
+        assertTrue(jdbc.queryForObject("SELECT active FROM hotel.branches WHERE id=?",Boolean.class,branch));
+
+        // Expiry boundary: only a payment hold blocks. Every refusal reports the same total as its list; once it expires, deactivation succeeds.
+        jdbc.update("UPDATE hotel.reservations SET status='CANCELLED' WHERE branch_id=? AND status='CONFIRMED'",branch);
+        long hold=jdbc.queryForObject("INSERT INTO hotel.reservations(code,branch_id,customer_id,check_in,check_out,status,hold_expires_at) VALUES(?,?,?,"+today+"+1,"+today+"+2,'PENDING_PAYMENT',clock_timestamp()+interval '1500 milliseconds') RETURNING id",
+                Long.class,prefix+"HOLD",branch,customer);
+        int refused=0;boolean deactivated=false;long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
+        while(!deactivated && System.nanoTime()<deadline){
+            var response=mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content("{\"expectedVersion\":0}")).andReturn().getResponse();
+            if(response.getStatus()==200){deactivated=true;break;}
+            assertEquals(409,response.getStatus());var refusal=json.readTree(response.getContentAsString());
+            assertEquals(1,refusal.path("affectedBookingCount").asInt());assertEquals(1,refusal.path("affectedBookings").size(),"total and list agree");
+            assertEquals(hold,refusal.path("affectedBookings").get(0).path("id").asLong());refused++;
+        }
+        assertTrue(refused>0,"the live hold blocked at first");assertTrue(deactivated,"the expired hold no longer blocks");
+        assertFalse(jdbc.queryForObject("SELECT active FROM hotel.branches WHERE id=?",Boolean.class,branch));
+        assertEquals(209,jdbc.queryForObject("SELECT count(*) FROM hotel.reservations WHERE branch_id=?",Integer.class,branch));
+    }
+
     @Test
     void roomCatalogueCreateAndEditPersistsPositiveBasePriceVersionAndAudit() throws Exception {
         long[] fixture=stayFixture("Room catalogue CRUD",1);String admin=maintenanceAdmin("room-catalogue-crud");String url="/api/v1/room-catalogue";
@@ -2836,6 +2959,154 @@ class AccountBookingIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].serviceGroup").value(entry.getKey()));
         assertEquals(5,jdbc.queryForObject("SELECT count(*) FROM hotel.services WHERE branch_id=? AND service_group IN ('FOOD_AND_BEVERAGE','LAUNDRY','MINIBAR','TRANSPORTATION','OTHER')",Integer.class,fixture[0]));
         assertEquals(5,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_name='services' AND entity_id IN (?,?,?,?,?) AND action='SERVICE_CREATED'",Integer.class,ids.toArray()));
+    }
+
+    /** OC-26.01: a name is unique per branch and canonical service_group, whatever legacy category label a row carries. */
+    @Test
+    void serviceNamesAreUniqueWithinBranchAndCanonicalGroupAcrossLegacyLabelsAndConcurrentRequests() throws Exception {
+        long[] fixture=stayFixture("Service unique group",1),other=stayFixture("Service unique other branch",1);
+        String admin=maintenanceAdmin("service-unique-group");String url="/api/v1/management/services";
+        long legacy=jdbc.queryForObject("INSERT INTO hotel.services(branch_id,category,service_group,name,unit,current_price) VALUES(?,'Giặt ủi','LAUNDRY','Giặt áo','cái',35000) RETURNING id",Long.class,fixture[0]);
+        java.util.function.Function<Map<String,Object>,String> body=values->{try{return json.writeValueAsString(values);}catch(Exception ex){throw new IllegalStateException(ex);}};
+        for(String name:List.of("Giặt áo","  GIặT áo  "))
+            mvc.perform(post(url).header("Authorization",admin).contentType("application/json")
+                    .content(body.apply(Map.of("branchId",fixture[0],"name",name,"category","LAUNDRY","unit","cái","price",40000))))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.errors.name").exists());
+        // The legacy label itself maps to the same group and is refused too.
+        mvc.perform(post(url).header("Authorization",admin).contentType("application/json")
+                .content(body.apply(Map.of("branchId",fixture[0],"name","Giặt áo","category","Giặt ủi","unit","cái","price",40000))))
+                .andExpect(status().isConflict());
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.services WHERE branch_id=? AND lower(btrim(name))=lower('Giặt áo')",Integer.class,fixture[0]));
+        // Another branch, or another group of the same branch, may use the name.
+        mvc.perform(post(url).header("Authorization",admin).contentType("application/json")
+                .content(body.apply(Map.of("branchId",other[0],"name","Giặt áo","category","LAUNDRY","unit","cái","price",40000))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.serviceGroup").value("LAUNDRY"));
+        mvc.perform(post(url).header("Authorization",admin).contentType("application/json")
+                .content(body.apply(Map.of("branchId",fixture[0],"name","Giặt áo","category","OTHER","unit","cái","price",40000))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.serviceGroup").value("OTHER"));
+        // The legacy row keeps its id and label.
+        assertEquals("Giặt ủi",jdbc.queryForObject("SELECT category FROM hotel.services WHERE id=?",String.class,legacy));
+        // Two simultaneous requests: the database index lets exactly one through.
+        String race=body.apply(Map.of("branchId",fixture[0],"name","Ủi quần","category","LAUNDRY","unit","cái","price",20000));
+        var pool=Executors.newFixedThreadPool(2);var start=new CountDownLatch(1);
+        try{
+            var statuses=new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+            for(int i=0;i<2;i++)statuses.add(pool.submit(()->{assertTrue(start.await(10,TimeUnit.SECONDS));
+                return mvc.perform(post(url).header("Authorization",admin).contentType("application/json").content(race)).andReturn().getResponse().getStatus();}));
+            start.countDown();
+            var results=new java.util.ArrayList<Integer>();for(var status:statuses)results.add(status.get(20,TimeUnit.SECONDS));
+            java.util.Collections.sort(results);assertEquals(List.of(201,409),results);
+        }finally{pool.shutdownNow();}
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.services WHERE branch_id=? AND service_group='LAUNDRY' AND name='Ủi quần'",Integer.class,fixture[0]));
+        assertThrows(org.springframework.dao.DuplicateKeyException.class,()->jdbc.update(
+                "INSERT INTO hotel.services(branch_id,category,service_group,name,unit,current_price) VALUES(?,'Laundry','LAUNDRY',' giặt áo','cái',1)",fixture[0]));
+    }
+
+    private static String rowsDigest(JdbcTemplate db,String table){
+        return db.queryForObject("SELECT md5(coalesce(string_agg(t::text,'|' ORDER BY t.id),'')) FROM hotel."+table+" t",String.class);
+    }
+
+    /** OC-26.01 upgrade: legacy-labelled services keep ids, usages and invoices; V39 adds the group-level index. */
+    @Test
+    void serviceGroupUniquenessUpgradesLegacyLabelsAndStopsOnConflictsWithoutTouchingData() throws Exception {
+        jdbc.execute("CREATE DATABASE service_group_upgrade TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C'");
+        var source=new DriverManagerDataSource(PG.getJdbcUrl("postgres","service_group_upgrade"),"postgres","");
+        var db=new JdbcTemplate(source);
+        Flyway.configure().dataSource(source).schemas("hotel").target("34").load().migrate();
+        long one=db.queryForObject("INSERT INTO hotel.branches(name,address,city) VALUES('Legacy one','A','C') RETURNING id",Long.class);
+        long two=db.queryForObject("INSERT INTO hotel.branches(name,address,city) VALUES('Legacy two','A','C') RETURNING id",Long.class);
+        long laundry=db.queryForObject("INSERT INTO hotel.services(branch_id,category,name,unit,current_price) VALUES(?,'Giặt ủi','Giặt áo','cái',35000) RETURNING id",Long.class,one);
+        long minibar=db.queryForObject("INSERT INTO hotel.services(branch_id,category,name,unit,current_price) VALUES(?,'Minibar','Giặt áo','chai',15000) RETURNING id",Long.class,one);
+        long elsewhere=db.queryForObject("INSERT INTO hotel.services(branch_id,category,name,unit,current_price) VALUES(?,'Giặt ủi','Giặt áo','cái',30000) RETURNING id",Long.class,two);
+        long customer=db.queryForObject("INSERT INTO hotel.customers(full_name) VALUES('Legacy guest') RETURNING id",Long.class);
+        long stay=db.queryForObject("INSERT INTO hotel.reservations(code,branch_id,customer_id,check_in,check_out,status) VALUES('LEGACY-SVC',?,?,current_date-2,current_date-1,'CHECKED_IN') RETURNING id",Long.class,one,customer);
+        db.update("INSERT INTO hotel.service_usages(reservation_id,service_id,quantity,unit_price) VALUES(?,?,2,35000)",stay,laundry);
+        long invoice=db.queryForObject("INSERT INTO hotel.invoices(reservation_id,invoice_number,room_amount,service_amount,total) VALUES(?,'INV-LEGACY-SVC',0,70000,70000) RETURNING id",Long.class,stay);
+        db.update("INSERT INTO hotel.invoice_lines(invoice_id,line_type,description,quantity,unit_price,amount) VALUES(?,'SERVICE','Giặt áo',2,35000,70000)",invoice);
+        db.update("UPDATE hotel.invoices SET status='CLOSED',closed_at=now() WHERE id=?",invoice);
+        db.update("UPDATE hotel.reservations SET status='CHECKED_OUT' WHERE id=?",stay);
+        String catalogue="SELECT md5(string_agg(concat_ws(',',id,branch_id,category,name,unit,current_price,active,version,deleted_at),'|' ORDER BY id)) FROM hotel.services";
+        String services=db.queryForObject(catalogue,String.class),usages=rowsDigest(db,"service_usages"),invoices=rowsDigest(db,"invoices"),lines=rowsDigest(db,"invoice_lines");
+
+        var flyway=Flyway.configure().dataSource(source).schemas("hotel").load();
+        flyway.migrate();
+        assertEquals("39",flyway.info().current().getVersion().getVersion());
+        assertEquals(usages,rowsDigest(db,"service_usages"));assertEquals(invoices,rowsDigest(db,"invoices"));assertEquals(lines,rowsDigest(db,"invoice_lines"));
+        assertEquals(List.of(laundry,minibar,elsewhere),db.queryForList("SELECT id FROM hotel.services ORDER BY id",Long.class));
+        assertEquals("LAUNDRY",db.queryForObject("SELECT service_group FROM hotel.services WHERE id=?",String.class,laundry));
+        assertEquals("Giặt ủi",db.queryForObject("SELECT category FROM hotel.services WHERE id=?",String.class,laundry));
+        assertEquals("MINIBAR",db.queryForObject("SELECT service_group FROM hotel.services WHERE id=?",String.class,minibar));
+        assertEquals(services,db.queryForObject(catalogue,String.class),"only the additive service_group column was filled");
+        // The V39 index folds accented Vietnamese capitals even in C, without dropping the accents.
+        assertThrows(org.springframework.dao.DuplicateKeyException.class,()->db.update(
+                "INSERT INTO hotel.services(branch_id,category,service_group,name,unit,current_price) VALUES(?,'LAUNDRY','LAUNDRY','GIẶT ÁO','cái',1)",one));
+        db.update("INSERT INTO hotel.services(branch_id,category,service_group,name,unit,current_price) VALUES(?,'LAUNDRY','LAUNDRY','Giat ao','cái',1)",one);
+        db.update("INSERT INTO hotel.services(branch_id,category,service_group,name,unit,current_price) VALUES(?,'OTHER','OTHER','Giặt áo','cái',1)",one);
+
+        // Create name conflicts through three historical category spellings before V35 fills service_group.
+        jdbc.execute("CREATE DATABASE service_group_conflict TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C'");
+        var conflictSource=new DriverManagerDataSource(PG.getJdbcUrl("postgres","service_group_conflict"),"postgres","");
+        var conflictDb=new JdbcTemplate(conflictSource);
+        Flyway.configure().dataSource(conflictSource).schemas("hotel").target("34").load().migrate();
+        long branch=conflictDb.queryForObject("INSERT INTO hotel.branches(name,address,city) VALUES('Conflict','A','C') RETURNING id",Long.class);
+        long oldLabel=conflictDb.queryForObject("INSERT INTO hotel.services(branch_id,category,name,unit,current_price) VALUES(?,'Giặt ủi','Giặt áo','cái',35000) RETURNING id",Long.class,branch);
+        long newLabel=conflictDb.queryForObject("INSERT INTO hotel.services(branch_id,category,name,unit,current_price) VALUES(?,'LAUNDRY','giặt áo ','cái',40000) RETURNING id",Long.class,branch);
+        long upperLabel=conflictDb.queryForObject("INSERT INTO hotel.services(branch_id,category,name,unit,current_price) VALUES(?,'Laundry','GIẶT ÁO','cái',45000) RETURNING id",Long.class,branch);
+        // A second pair where one duplicate was already stopped (active=false) after being used: stopping is not a reconciliation.
+        long water=conflictDb.queryForObject("INSERT INTO hotel.services(branch_id,category,name,unit,current_price) VALUES(?,'Minibar','Nuoc suoi','chai',10000) RETURNING id",Long.class,branch);
+        long stoppedWater=conflictDb.queryForObject("INSERT INTO hotel.services(branch_id,category,name,unit,current_price,active) VALUES(?,'Mini bar','NUOC SUOI','chai',12000,false) RETURNING id",Long.class,branch);
+        long conflictCustomer=conflictDb.queryForObject("INSERT INTO hotel.customers(full_name) VALUES('Conflict guest') RETURNING id",Long.class);
+        long conflictStay=conflictDb.queryForObject("INSERT INTO hotel.reservations(code,branch_id,customer_id,check_in,check_out,status) VALUES('CONFLICT-SVC',?,?,current_date-1,current_date+1,'CHECKED_IN') RETURNING id",Long.class,branch,conflictCustomer);
+        conflictDb.update("INSERT INTO hotel.service_usages(reservation_id,service_id,quantity,unit_price) VALUES(?,?,1,35000)",conflictStay,oldLabel);
+        conflictDb.update("INSERT INTO hotel.service_usages(reservation_id,service_id,quantity,unit_price) VALUES(?,?,1,12000)",conflictStay,stoppedWater);
+        String conflictUsages=rowsDigest(conflictDb,"service_usages");
+        Flyway.configure().dataSource(conflictSource).schemas("hotel").target("38").load().migrate();
+        String readme=Files.readString(Path.of("README.md")).replace("\r\n","\n");
+        int queryStart=readme.indexOf("WITH service_names AS (");
+        int queryEnd=readme.indexOf("\n```",queryStart);
+        assertTrue(queryStart>=0 && queryEnd>queryStart,"README must document how to find conflicts before V39");
+        String preflight=readme.substring(queryStart,queryEnd);
+        assertEquals(Set.of(List.of(oldLabel,newLabel,upperLabel),List.of(water,stoppedWater)),
+                Set.copyOf(conflictDb.query(preflight,(rs,row)->List.of((Long[])rs.getArray("service_ids").getArray()))));
+
+        var conflictFlyway=Flyway.configure().dataSource(conflictSource).schemas("hotel").load();
+        var failure=assertThrows(org.flywaydb.core.api.FlywayException.class,conflictFlyway::migrate);
+        String message=rootMessage(failure);
+        assertTrue(message.contains("uq_services_group_name")&&message.contains("service_group=LAUNDRY"),message);
+        assertTrue(message.contains(oldLabel+" category='Giặt ủi' active=t usages=1")&&message.contains(newLabel+" category='LAUNDRY' active=t usages=0")
+                &&message.contains(upperLabel+" category='Laundry' active=t usages=0"),message);
+        assertTrue(message.contains("service_group=MINIBAR")&&message.contains(stoppedWater+" category='Mini bar' active=f usages=1"),message);
+        assertTrue(message.contains("until it returns no conflicts")&&message.contains("active=false does not resolve"),message);
+        assertEquals("38",conflictFlyway.info().current().getVersion().getVersion());
+        var serviceIds=List.of(oldLabel,newLabel,upperLabel,water,stoppedWater);
+        assertEquals(serviceIds,conflictDb.queryForList("SELECT id FROM hotel.services ORDER BY id",Long.class));
+        assertEquals(List.of("Giặt áo","giặt áo ","GIẶT ÁO","Nuoc suoi","NUOC SUOI"),conflictDb.queryForList("SELECT name FROM hotel.services ORDER BY id",String.class));
+        // Stopping the remaining active duplicate does not unblock the upgrade either: inactive rows are still compared.
+        conflictDb.update("UPDATE hotel.services SET active=false WHERE id=?",newLabel);
+        message=rootMessage(assertThrows(org.flywaydb.core.api.FlywayException.class,conflictFlyway::migrate));
+        assertTrue(message.contains(newLabel+" category='LAUNDRY' active=f usages=0")&&message.contains(stoppedWater+" category='Mini bar' active=f usages=1"),message);
+        assertEquals("38",conflictFlyway.info().current().getVersion().getVersion());
+        conflictDb.update("UPDATE hotel.services SET active=true WHERE id=?",newLabel);
+        assertEquals(conflictUsages,rowsDigest(conflictDb,"service_usages"));
+        assertEquals(0,conflictDb.queryForObject("SELECT count(*) FROM pg_indexes WHERE schemaname='hotel' AND indexname='uq_services_group_name'",Integer.class));
+        // Renaming only one of the three laundry rows still leaves the other two in conflict.
+        conflictDb.update("UPDATE hotel.services SET name='Giặt áo nhanh',version=version+1 WHERE id=?",newLabel);
+        conflictDb.update("UPDATE hotel.services SET name='Nuoc suoi (ngung ban)',version=version+1 WHERE id=?",stoppedWater);
+        assertEquals(List.of(List.of(oldLabel,upperLabel)),
+                conflictDb.query(preflight,(rs,row)->List.of((Long[])rs.getArray("service_ids").getArray())));
+        assertThrows(FlywayException.class,conflictFlyway::migrate);
+        assertEquals("38",conflictFlyway.info().current().getVersion().getVersion());
+        conflictDb.update("UPDATE hotel.services SET name='Giặt áo chuyên sâu',version=version+1 WHERE id=?",upperLabel);
+        assertTrue(conflictDb.queryForList(preflight).isEmpty());
+        conflictFlyway.migrate();
+        assertEquals("39",conflictFlyway.info().current().getVersion().getVersion());
+        assertEquals(conflictUsages,rowsDigest(conflictDb,"service_usages"));
+        assertEquals(serviceIds,conflictDb.queryForList("SELECT id FROM hotel.services ORDER BY id",Long.class));
+        assertFalse(conflictDb.queryForObject("SELECT active FROM hotel.services WHERE id=?",Boolean.class,stoppedWater),"the stopped service stays stopped");
+    }
+
+    private static String rootMessage(Throwable failure){
+        var text=new StringBuilder();for(Throwable t=failure;t!=null;t=t.getCause())text.append(t.getMessage()).append('\n');return text.toString();
     }
 
     @Test
@@ -2951,6 +3222,211 @@ class AccountBookingIntegrationTest {
         assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE action='RESERVATION_NO_SHOW_RESTORED' AND entity_id=? AND actor_id=?",Integer.class,id,actor));
         assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.no_show_outcomes WHERE reservation_id=?",Integer.class,id));
         assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.refunds WHERE reservation_id=?",Integer.class,id));
+    }
+
+    /** OC-20.02 under D-2026-12-03-01: N first nights per room type, per line, snapshotted at booking. */
+    @Test
+    void noShowFeeFollowsTheRoomTypeRuleBookedOnEachLineAndDefaultsToTheFirstNight() throws Exception {
+        long[] fixture=stayFixture("No-show room-type policy",4);long branch=fixture[0],typeA=fixture[1];
+        long typeB=jdbc.queryForObject("INSERT INTO hotel.room_types(branch_id,name,capacity,base_price) VALUES(?,'No-show suite',2,200) RETURNING id",Long.class,branch);
+        jdbc.update("INSERT INTO hotel.rooms(branch_id,room_type_id,room_number) VALUES(?,?,'NS1')",branch,typeB);
+        long adminUser=fixtureUser("no-show-policy-admin@example.test","!",role("ADMIN"),null);
+        String admin=linkedBearer("no-show-policy-admin-login@example.test",adminUser);
+        String staff=linkedBearer("no-show-policy-staff-login@example.test",fixtureUser("no-show-policy-staff@example.test","!",role("RECEPTIONIST"),branch));
+        registerAndVerify("no-show-policy-guest@example.test");String guest=loginBearer("no-show-policy-guest@example.test");
+        long customer=jdbc.queryForObject("SELECT c.id FROM hotel.customers c JOIN hotel.users u ON u.id=c.user_id WHERE u.email='no-show-policy-guest@example.test'",Long.class);
+        String url="/api/v1/management/room-types/"+typeA+"/no-show-policy";
+        LocalDate from=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(6);
+        java.util.function.BiFunction<String,Integer,Long> book=(items,unused)->jdbc.queryForObject(
+                "SELECT hotel.make_reservation(?,?,?,?,?::jsonb,?,false,'ONLINE',NULL)",Long.class,customer,branch,from,from.plusDays(3),items,UUID.randomUUID().toString());
+        String onlyA="[{\"room_type_id\":"+typeA+",\"quantity\":1}]";
+
+        // Configuration: Admin only, explicit 1..365 nights, unconfigured reads as the default first night.
+        mvc.perform(get(url).header("Authorization",admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.feeNights").value(1)).andExpect(jsonPath("$.configured").value(false));
+        mvc.perform(put(url).header("Authorization",staff).contentType("application/json").content("{\"feeNights\":2}")).andExpect(status().isForbidden());
+        mvc.perform(put(url).header("Authorization",guest).contentType("application/json").content("{\"feeNights\":2}")).andExpect(status().isForbidden());
+        for(String invalid:List.of("{}","{\"feeNights\":0}","{\"feeNights\":366}"))
+            mvc.perform(put(url).header("Authorization",admin).contentType("application/json").content(invalid)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/management/room-types/999999999/no-show-policy").header("Authorization",admin)).andExpect(status().isNotFound());
+        long beforeDefault=book.apply(onlyA,0);
+        mvc.perform(put(url).header("Authorization",admin).contentType("application/json").content("{\"feeNights\":2}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.feeNights").value(2)).andExpect(jsonPath("$.configured").value(true));
+        mvc.perform(put(url).header("Authorization",admin).contentType("application/json").content("{\"feeNights\":2}")).andExpect(status().isOk());
+        long multi=book.apply("[{\"room_type_id\":"+typeA+",\"quantity\":2},{\"room_type_id\":"+typeB+",\"quantity\":1}]",0);
+        mvc.perform(put(url).header("Authorization",admin).contentType("application/json").content("{\"feeNights\":3}")).andExpect(status().isOk());
+        long unpaid=book.apply(onlyA,0);
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_name='room_types' AND entity_id=? AND action='NO_SHOW_POLICY_CHANGED' AND actor_id=?",Integer.class,typeA,adminUser));
+        // Snapshots: booked lines keep their rule; the no-show rule is independent of the UC10/11 cancellation policy.
+        assertNull(jdbc.queryForObject("SELECT no_show_fee_nights FROM hotel.reservation_details WHERE reservation_id=?",Integer.class,beforeDefault));
+        assertEquals(2,jdbc.queryForObject("SELECT no_show_fee_nights FROM hotel.reservation_details WHERE reservation_id=? AND room_type_id=?",Integer.class,multi,typeA));
+        assertNull(jdbc.queryForObject("SELECT no_show_fee_nights FROM hotel.reservation_details WHERE reservation_id=? AND room_type_id=?",Integer.class,multi,typeB));
+        assertEquals(3,jdbc.queryForObject("SELECT no_show_fee_nights FROM hotel.reservation_details WHERE reservation_id=?",Integer.class,unpaid));
+        assertEquals(List.of(24,20),jdbc.queryForObject("SELECT ARRAY[free_before_hours,late_fee_percent::integer] FROM hotel.room_cancellation_policies WHERE room_type_id=?",
+                (rs,row)->List.of((Object[])rs.getArray(1).getArray()).stream().map(o->((Number)o).intValue()).toList(),typeA));
+        assertEquals(20,jdbc.queryForObject("SELECT cancellation_fee_percent::integer FROM hotel.reservation_details WHERE reservation_id=? AND room_type_id=?",Integer.class,multi,typeA));
+        mvc.perform(put("/api/v1/management/room-types/"+typeA+"/cancellation-policy").header("Authorization",admin).contentType("application/json")
+                .content("{\"freeBeforeHours\":48,\"lateFeePercent\":50}")).andExpect(status().isOk());
+        mvc.perform(get(url).header("Authorization",admin)).andExpect(status().isOk()).andExpect(jsonPath("$.feeNights").value(3));
+
+        // Due: confirmed, arrival yesterday, three booked nights; the second and third nights of type A cost more.
+        for(long id:List.of(beforeDefault,multi,unpaid)){
+            jdbc.update("UPDATE hotel.reservations SET status='CONFIRMED',check_in=current_date-1,check_out=current_date+2,hold_expires_at=NULL WHERE id=?",id);
+            jdbc.update("UPDATE hotel.reservation_nights n SET stay_date=n.stay_date-(?::date-(current_date-1)) FROM hotel.reservation_details d WHERE n.reservation_detail_id=d.id AND d.reservation_id=?",from,id);
+            jdbc.update("UPDATE hotel.reservation_nights n SET nightly_price=CASE n.stay_date-(current_date-1) WHEN 1 THEN 150 WHEN 2 THEN 175 ELSE n.nightly_price END FROM hotel.reservation_details d WHERE n.reservation_detail_id=d.id AND d.reservation_id=? AND d.room_type_id=?",id,typeA);
+        }
+        jdbc.update("INSERT INTO hotel.payments(reservation_id,amount,method,status,obligation_key) VALUES(?,300,'CASH','PAID',?)",beforeDefault,UUID.randomUUID().toString());
+        jdbc.update("INSERT INTO hotel.payments(reservation_id,amount,method,status,obligation_key) VALUES(?,1000,'MOCK_QR','PAID',?)",multi,UUID.randomUUID().toString());
+        var service=applicationContext.getBean(com.Hotel.Module_DatPhong.service.NoShowService.class);
+        var repository=applicationContext.getBean(com.Hotel.Module_DatPhong.repository.NoShowRepository.class);
+        int processed=0;
+        for(int run=0;run<2;run++)for(long id:repository.due())if(List.of(beforeDefault,multi,unpaid).contains(id)&&service.process(id))processed++;
+        assertEquals(3,processed,"a second scan processes nothing again");
+        for(long id:List.of(beforeDefault,multi,unpaid))assertFalse(service.process(id));
+
+        java.util.function.Function<Long,List<Integer>> outcome=id->jdbc.queryForObject("SELECT ARRAY[fee::integer,retained::integer,refund_total::integer] FROM hotel.no_show_outcomes WHERE reservation_id=?",
+                (rs,row)->List.of((Object[])rs.getArray(1).getArray()).stream().map(o->((Number)o).intValue()).toList(),id);
+        // Default (no rule booked): first night 100 of the CASH 300; the 200 refund waits for the receptionist.
+        assertEquals(List.of(100,100,200),outcome.apply(beforeDefault));
+        assertEquals("PENDING",jdbc.queryForObject("SELECT status FROM hotel.refunds WHERE reservation_id=?",String.class,beforeDefault));
+        // Configured: type A 2 rooms x (100+150) under its booked rule 2, type B default first night 200; refund capped by the 1000 collected.
+        assertEquals(List.of(700,700,300),outcome.apply(multi));
+        assertEquals(300,jdbc.queryForObject("SELECT sum(amount)::integer FROM hotel.refunds WHERE reservation_id=? AND status='DONE'",Integer.class,multi));
+        // Unpaid: rule 3 booked after the change gives 100+150+175; the fee is recorded, nothing is collected or refunded.
+        assertEquals(List.of(425,0,0),outcome.apply(unpaid));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.payments WHERE reservation_id=?",Integer.class,unpaid));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.refunds WHERE reservation_id=?",Integer.class,unpaid));
+        for(long id:List.of(beforeDefault,multi,unpaid)){
+            assertEquals("NO_SHOW",jdbc.queryForObject("SELECT status::text FROM hotel.reservations WHERE id=?",String.class,id));
+            assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.no_show_outcomes WHERE reservation_id=?",Integer.class,id));
+            assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_id=? AND action='RESERVATION_NO_SHOW'",Integer.class,id));
+            assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests WHERE event_key=?",Integer.class,"NO_SHOW:"+id));
+        }
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.refunds WHERE reservation_id=?",Integer.class,multi));
+        assertEquals(2,jdbc.queryForObject("""
+                SELECT count(*) FROM hotel.audit_logs a,jsonb_array_elements(a.after_data->'feeBasis') e
+                WHERE a.entity_id=? AND a.action='RESERVATION_NO_SHOW'
+                  AND ((e->>'roomTypeId')::bigint=? AND (e->>'ruleNights')::int=2 AND (e->>'chargedNights')::int=2
+                    OR (e->>'roomTypeId')::bigint=? AND e->>'ruleNights' IS NULL AND (e->>'defaultFirstNight')::boolean)
+                """,Integer.class,multi,typeA,typeB));
+        assertTrue(jdbc.queryForObject("SELECT message FROM hotel.reservation_notice_requests WHERE event_key=?",String.class,"NO_SHOW:"+multi).contains("2 đêm đầu theo loại phòng"));
+
+        // OC-20.03 restore keeps the configured fee and its refund history.
+        String code=jdbc.queryForObject("SELECT code FROM hotel.reservations WHERE id=?",String.class,multi);
+        mvc.perform(post("/api/v1/reception/reservations/"+code+"/no-show/restore").header("Authorization",staff).contentType("application/json")
+                .content("{\"reason\":\"Guest arrived late\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        assertEquals(List.of(700,700,300),outcome.apply(multi));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.refunds WHERE reservation_id=?",Integer.class,multi));
+        assertFalse(repository.due().contains(multi),"a restored reservation is not scanned again");
+
+        // Reset returns new bookings to the default; the booked snapshot of earlier lines is unchanged.
+        mvc.perform(delete(url).header("Authorization",admin)).andExpect(status().isOk()).andExpect(jsonPath("$.configured").value(false)).andExpect(jsonPath("$.feeNights").value(1));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_name='room_types' AND entity_id=? AND action='NO_SHOW_POLICY_REMOVED'",Integer.class,typeA));
+        assertEquals(3,jdbc.queryForObject("SELECT no_show_fee_nights FROM hotel.reservation_details WHERE reservation_id=?",Integer.class,unpaid));
+        assertNull(jdbc.queryForObject("SELECT no_show_fee_nights FROM hotel.reservation_details WHERE reservation_id=?",Integer.class,book.apply(onlyA,0)));
+    }
+
+    /** A same-type change keeps the rule booked on the line (even none); a newly added type takes the current rule. */
+    @Test
+    void reservationChangeKeepsTheBookedNoShowRuleForAnUnchangedRoomType() throws Exception {
+        long[] fixture=stayFixture("No-show rule change",2);
+        long other=jdbc.queryForObject("INSERT INTO hotel.room_types(branch_id,name,capacity,base_price) VALUES(?,'No-show change other',2,100) RETURNING id",Long.class,fixture[0]);
+        jdbc.update("INSERT INTO hotel.rooms(branch_id,room_type_id,room_number) VALUES(?,?,'NC1')",fixture[0],other);
+        registerAndVerify("no-show-rule-change@example.test");String guest=loginBearer("no-show-rule-change@example.test");
+        LocalDate from=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(8);
+        String code=guestHold(guest,fixture[1],from,from.plusDays(2));
+        long id=jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?",Long.class,code);
+        assertNull(jdbc.queryForObject("SELECT no_show_fee_nights FROM hotel.reservation_details WHERE reservation_id=?",Integer.class,id));
+        jdbc.update("INSERT INTO hotel.room_no_show_policies(room_type_id,fee_nights) VALUES(?,2),(?,4)",fixture[1],other);
+        change(guest,code,changeTarget(fixture[1],from,3));
+        assertNull(jdbc.queryForObject("SELECT no_show_fee_nights FROM hotel.reservation_details WHERE reservation_id=?",Integer.class,id),
+                "the unchanged room type keeps the default it was booked with");
+        var both=new com.Hotel.Module_DatPhong.entity.ReservationChange.Target(from,from.plusDays(3),2,List.of(
+                new com.Hotel.Module_DatPhong.entity.ReservationChange.Item(fixture[1],1),new com.Hotel.Module_DatPhong.entity.ReservationChange.Item(other,1)));
+        change(guest,code,both);
+        assertNull(jdbc.queryForObject("SELECT no_show_fee_nights FROM hotel.reservation_details WHERE reservation_id=? AND room_type_id=?",Integer.class,id,fixture[1]));
+        assertEquals(4,jdbc.queryForObject("SELECT no_show_fee_nights FROM hotel.reservation_details WHERE reservation_id=? AND room_type_id=?",Integer.class,id,other));
+    }
+
+    /**
+     * P1: a UC09 change already refunded part of the payment. The no-show fee is recorded in full, only the money still
+     * held is retained, refund_total stays cumulative and the reservation leaves CONFIRMED and releases its rooms.
+     */
+    @Test
+    void noShowAfterAChangeRefundRetainsOnlyTheMoneyStillHeldAndKeepsTheEarlierRefund() throws Exception {
+        registerAndVerify("no-show-after-change@example.test");String guest=loginBearer("no-show-after-change@example.test");
+        var service=applicationContext.getBean(com.Hotel.Module_DatPhong.service.NoShowService.class);
+        var repository=applicationContext.getBean(com.Hotel.Module_DatPhong.repository.NoShowRepository.class);
+        LocalDate from=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(5);
+        java.util.function.Function<Long,List<Integer>> outcome=id->jdbc.queryForObject("SELECT ARRAY[fee::integer,retained::integer,refund_total::integer] FROM hotel.no_show_outcomes WHERE reservation_id=?",
+                (rs,row)->List.of((Object[])rs.getArray(1).getArray()).stream().map(o->((Number)o).intValue()).toList(),id);
+        // method, booked rule (null = default first night), expected [fee, retained, refundTotal], expected extra no-show refund
+        record Case(String method,Integer rule,List<Integer> expected,int extraRefund){}
+        for(var c:List.of(new Case("QR",2,List.of(400,300,300),0),new Case("CASH",2,List.of(400,300,300),0),new Case("QR",null,List.of(200,200,400),100))){
+            long[] fixture=stayFixture("No-show after change "+c.method()+" "+c.rule(),1);long type=fixture[1];
+            String staff=linkedBearer("nsac-staff-"+c.method()+c.rule()+"@example.test",fixtureUser("nsac-user-"+c.method()+c.rule()+"@example.test","!",role("RECEPTIONIST"),fixture[0]));
+            if(c.rule()!=null)jdbc.update("INSERT INTO hotel.room_no_show_policies(room_type_id,fee_nights) VALUES(?,?)",type,c.rule());
+            String code=guestHold(guest,type,from,from.plusDays(6)),payments="/api/reservations/"+code+"/payments";
+            var selected=json.readTree(mvc.perform(post(payments).header("Authorization",guest).contentType("application/json")
+                    .content("{\"method\":\""+c.method()+"\",\"plan\":\"FULL\"}")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            String intent=selected.path("intent").path("id").asText();long id=selected.path("reservationId").asLong();
+            if("QR".equals(c.method()))mvc.perform(post(payments+"/"+intent+"/confirm-qr").header("Authorization",guest)).andExpect(status().isOk());
+            else mvc.perform(post(payments+"/"+intent+"/collect-cash").header("Authorization",staff).contentType("application/json").content("{\"cashReceived\":true}")).andExpect(status().isOk());
+            assertEquals(600,jdbc.queryForObject("SELECT sum(amount)::integer FROM hotel.payments WHERE reservation_id=? AND status='PAID'",Integer.class,id));
+            // UC09: six nights become three; 300 is refunded (QR at once, CASH waits for the receptionist).
+            var changed=change(guest,code,changeTarget(type,from,3));
+            long changeRefund=changed.path("refunds").get(0).path("id").asLong();
+            assertEquals(300,changed.path("refunds").get(0).path("amount").asInt());
+            assertEquals("QR".equals(c.method())?"DONE":"PENDING",changed.path("refunds").get(0).path("status").asText());
+            if(c.rule()!=null)assertEquals(c.rule(),jdbc.queryForObject("SELECT no_show_fee_nights FROM hotel.reservation_details WHERE reservation_id=?",Integer.class,id));
+            // Due since yesterday; the first two booked nights carry a 200 price snapshot (the fee basis exceeds the money still held).
+            jdbc.update("UPDATE hotel.reservations SET check_in=current_date-1,check_out=current_date+2,hold_expires_at=NULL WHERE id=?",id);
+            jdbc.update("UPDATE hotel.reservation_nights n SET stay_date=n.stay_date-(?::date-(current_date-1)) FROM hotel.reservation_details d WHERE n.reservation_detail_id=d.id AND d.reservation_id=?",from,id);
+            jdbc.update("UPDATE hotel.reservation_nights n SET nightly_price=200 FROM hotel.reservation_details d WHERE n.reservation_detail_id=d.id AND d.reservation_id=? AND n.stay_date<=current_date",id);
+            assertEquals(0,jdbc.queryForObject("SELECT hotel.available_count(?,current_date)",Integer.class,type));
+            assertTrue(repository.due().contains(id));
+            assertTrue(service.process(id));assertFalse(service.process(id),"a repeated run does nothing");
+            assertFalse(repository.due().contains(id));
+            assertEquals("NO_SHOW",jdbc.queryForObject("SELECT status::text FROM hotel.reservations WHERE id=?",String.class,id));
+            assertEquals(1,jdbc.queryForObject("SELECT hotel.available_count(?,current_date)",Integer.class,type),"rooms are released");
+            assertEquals(c.expected(),outcome.apply(id));
+            assertEquals(1+(c.extraRefund()>0?1:0),jdbc.queryForObject("SELECT count(*) FROM hotel.refunds WHERE reservation_id=?",Integer.class,id));
+            assertEquals(c.extraRefund(),jdbc.queryForObject("SELECT coalesce(sum(f.amount),0)::integer FROM hotel.no_show_refunds l JOIN hotel.refunds f ON f.id=l.refund_id WHERE l.reservation_id=?",Integer.class,id));
+            assertEquals("QR".equals(c.method())?"DONE":"PENDING",jdbc.queryForObject("SELECT status FROM hotel.refunds WHERE id=?",String.class,changeRefund),"the change refund is kept as recorded");
+            assertEquals(List.of(600,300),jdbc.queryForObject("SELECT ARRAY[(after_data->>'paid')::numeric::integer,(after_data->>'priorRefunds')::numeric::integer] FROM hotel.audit_logs WHERE entity_id=? AND action='RESERVATION_NO_SHOW'",
+                    (rs,row)->List.of((Object[])rs.getArray(1).getArray()).stream().map(o->((Number)o).intValue()).toList(),id));
+            assertTrue(jdbc.queryForObject("SELECT message FROM hotel.reservation_notice_requests WHERE event_key=?",String.class,"NO_SHOW:"+id).contains("(gồm 300"));
+            if("CASH".equals(c.method())){
+                // The pending change refund is still payable under the no-show obligation and is confirmed only once.
+                for(int i=0;i<2;i++)mvc.perform(post("/api/reservations/"+id+"/refunds/"+changeRefund+"/confirm-cash").header("Authorization",staff)
+                        .contentType("application/json").content("{\"cashReturned\":true}")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DONE"));
+                assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE entity_id=? AND action='CHANGE_CASH_REFUND'",Integer.class,id));
+                assertEquals(300,jdbc.queryForObject("SELECT sum(amount)::integer FROM hotel.refunds WHERE reservation_id=? AND status='DONE'",Integer.class,id));
+                assertThrows(org.springframework.dao.DataIntegrityViolationException.class,()->jdbc.update(
+                        "INSERT INTO hotel.refunds(reservation_id,payment_id,amount,status,idempotency_key) SELECT ?,payment_id,1,'PENDING',? FROM hotel.refunds WHERE id=?",
+                        id,UUID.randomUUID().toString(),changeRefund),"refund_total still caps every refund of the reservation");
+            }
+            // OC-20.03: restoring keeps the fee, the retained money and every refund.
+            mvc.perform(post("/api/v1/reception/reservations/"+code+"/no-show/restore").header("Authorization",staff).contentType("application/json")
+                    .content("{\"reason\":\"Guest arrived after the change\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONFIRMED"));
+            assertEquals(c.expected(),outcome.apply(id));
+            assertEquals(1+(c.extraRefund()>0?1:0),jdbc.queryForObject("SELECT count(*) FROM hotel.refunds WHERE reservation_id=?",Integer.class,id));
+            assertEquals(0,jdbc.queryForObject("SELECT hotel.available_count(?,current_date)",Integer.class,type));
+            assertFalse(service.process(id));
+        }
+
+        // Genuinely inconsistent money (refunds above what is still collected) is still refused without writes.
+        long[] fixture=stayFixture("No-show inconsistent refunds",1);
+        String code=guestHold(guest,fixture[1],from,from.plusDays(2));long id=jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?",Long.class,code);
+        jdbc.update("UPDATE hotel.reservations SET status='CONFIRMED',check_in=current_date-1,check_out=current_date+1,hold_expires_at=NULL WHERE id=?",id);
+        jdbc.update("UPDATE hotel.reservation_nights n SET stay_date=n.stay_date-(?::date-(current_date-1)) FROM hotel.reservation_details d WHERE n.reservation_detail_id=d.id AND d.reservation_id=?",from,id);
+        long payment=jdbc.queryForObject("INSERT INTO hotel.payments(reservation_id,amount,method,status,obligation_key) VALUES(?,200,'CASH','PAID',?) RETURNING id",Long.class,id,UUID.randomUUID().toString());
+        jdbc.update("INSERT INTO hotel.refunds(reservation_id,payment_id,amount,status,idempotency_key) VALUES(?,?,150,'DONE',?)",id,payment,UUID.randomUUID().toString());
+        jdbc.update("UPDATE hotel.payments SET status='REFUNDED' WHERE id=?",payment);
+        var error=assertThrows(com.Hotel.Module_DatPhong.entity.BookingReadException.class,()->service.process(id));
+        assertEquals("NO_SHOW_REFUND_CONFLICT",error.code());
+        assertEquals("CONFIRMED",jdbc.queryForObject("SELECT status::text FROM hotel.reservations WHERE id=?",String.class,id));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.no_show_outcomes WHERE reservation_id=?",Integer.class,id));
     }
 
     @Test

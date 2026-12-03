@@ -12,6 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class BranchService {
+    /** Upper bound of reservations returned with a refused deactivation; affectedBookingCount gives the full count. */
+    public static final int MAX_LISTED_RESERVATIONS=200;
     private final BranchRepository repository;private final ManagementIdentityRepository identities;
     public BranchService(BranchRepository repository,ManagementIdentityRepository identities){this.repository=repository;this.identities=identities;}
     private long actor(String email,JwtTokenProvider.Session session){return identities.requireAdmin(email,session==null?null:session.accountId(),session==null?null:session.version());}
@@ -54,7 +56,11 @@ public class BranchService {
         if(!before.active())return before;
         if(expectedVersion==null||expectedVersion<0)throw new BranchValidationException(400,Map.of("expectedVersion","Cần phiên bản chi nhánh hiện tại."));
         if(before.version()!=expectedVersion)throw new BookingReadException(409,"STALE_BRANCH_VERSION","Chi nhánh đã thay đổi; vui lòng tải lại.");
-        if(repository.hasReservationsBlockingDeactivation(id))throw new BookingReadException(409,"BRANCH_HAS_ACTIVE_RESERVATIONS","Chi nhánh còn khách đang lưu trú hoặc đơn sắp đến cần được phục vụ.");
+        // The branch row is locked FOR UPDATE above; V35's guard takes FOR SHARE on it before a reservation is
+        // created, so the list cannot miss a booking committed while this request runs.
+        // The decision, the total and the listed rows come from one statement (one snapshot, one fixed instant).
+        var blocking=repository.reservationsBlockingDeactivation(id,MAX_LISTED_RESERVATIONS);
+        if(blocking.total()>0)throw new BranchDeactivationBlockedException(blocking.listed(),blocking.total());
         return repository.deactivate(before,actor);
     }
 }

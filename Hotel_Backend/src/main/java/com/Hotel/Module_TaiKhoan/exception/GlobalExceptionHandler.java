@@ -42,6 +42,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<?> invalidQuery(Exception ex){
         return ResponseEntity.badRequest().body(Map.of("status","error","message","Tham số tra cứu không hợp lệ."));
     }
+    /** Same status/code/message as bookingRead, plus the reservations that block OC-30.02. */
+    @ExceptionHandler(com.Hotel.Module_ChiNhanh.entity.BranchDeactivationBlockedException.class)
+    public ResponseEntity<?> branchDeactivationBlocked(com.Hotel.Module_ChiNhanh.entity.BranchDeactivationBlockedException ex){
+        var body=new java.util.LinkedHashMap<String,Object>();
+        body.put("status","error");body.put("code",ex.code());body.put("message",ex.getMessage());
+        body.put("affectedBookings",ex.reservations());body.put("affectedBookingCount",ex.total());
+        return ResponseEntity.status(ex.status()).body(body);
+    }
     @ExceptionHandler(com.Hotel.Module_DatPhong.entity.BookingReadException.class)
     public ResponseEntity<?> bookingRead(com.Hotel.Module_DatPhong.entity.BookingReadException ex){
         return ResponseEntity.status(ex.status()).body(Map.of("status","error","code",ex.code(),"message",ex.getMessage()));

@@ -183,6 +183,14 @@ public class SchemaCompatibilityCheck implements SmartInitializingSingleton {
             }
             if(schema.hasTable("room_types")&&!schema.hasTrigger("room_types","default_room_cancellation_policy"))
                 problems.add("Canonical cancellation defaults need Flyway V36__cancellation_policy_defaults.sql");
+            if(schema.hasTable("reservation_notice_requests")&&!schema.functionCalls("expire_holds()","reservation_notice_requests"))
+                problems.add("Hold-expiry customer notices need Flyway V37__hold_expiry_notice.sql");
+            if(!schema.hasTable("room_no_show_policies") || (schema.hasTable("reservation_details")
+                    && (!schema.hasColumn("reservation_details","no_show_fee_nights")
+                        || !schema.hasTrigger("reservation_details","snapshot_no_show_policy"))))
+                problems.add("Room-type no-show policies need Flyway V38__room_type_no_show_policy.sql");
+            if(schema.hasTable("services") && !schema.hasValidIndex("uq_services_group_name"))
+                problems.add("Service names unique per canonical group need Flyway V39__service_name_unique_per_group.sql");
             if (schema.hasTable("room_types") && (!schema.hasColumn("room_types", "view_description")
                     || !schema.hasColumn("room_types", "images"))) {
                 problems.add("Canonical room search needs Flyway V15__room_description.sql");

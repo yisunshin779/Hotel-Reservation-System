@@ -20,20 +20,46 @@ public class NoShowService {
     public boolean process(long id){
         var optional=repository.lockDue(id);if(optional.isEmpty())return false;
         var candidate=optional.get();
-        var fee=policy.calculateFee(candidate.firstNight());
-        var retained=fee.min(candidate.paid());
+        var fee=policy.calculateFee(candidate.lines());
+        // Money still held = PAID payments minus refunds already recorded (DONE, or PENDING CASH reserved), e.g. by a
+        // UC09 change that shortened the stay. Only that can be retained; the fee itself is recorded in full.
+        // refund_total stays cumulative (earlier refunds + the no-show difference) because guard_no_show_refund_total
+        // (V22) and confirmCash compare every PENDING/DONE refund of the reservation against it.
+        var held=candidate.paid().subtract(candidate.allocatedRefunds());
+        if(held.signum()<0)
+            throw new BookingReadException(409,"NO_SHOW_REFUND_CONFLICT","Tổng đã hoàn/dành hoàn vượt tổng đã thu; cần đối soát.");
+        var retained=fee.min(held);
         var refundTotal=candidate.paid().subtract(retained);
-        if(candidate.allocatedRefunds().compareTo(refundTotal)>0)
-            throw new BookingReadException(409,"NO_SHOW_REFUND_CONFLICT","Khoản đã hoàn/dành hoàn vượt số được hoàn no-show; cần đối soát.");
-        var plan=refunds.plan(id,refundTotal.subtract(candidate.allocatedRefunds()));
-        repository.mark(candidate,fee,retained,refundTotal);
+        var plan=refunds.plan(id,held.subtract(retained));
+        repository.mark(candidate,fee,retained,refundTotal,feeBasis(candidate.lines()));
         var result=refunds.initiate(id,"NO_SHOW:"+id,"Hoàn chênh lệch no-show",plan,null);
         repository.link(id,result);
         notices.notice(id,"NO_SHOW:"+id,"Đặt phòng không đến "+candidate.code(),
-                "Đơn "+candidate.code()+" đã quá giờ chốt và được ghi nhận không đến.\nPhí no-show (mặc định đêm đầu): "+fee
+                "Đơn "+candidate.code()+" đã quá giờ chốt và được ghi nhận không đến.\nPhí no-show theo chính sách loại phòng: "+fee
+                        +" ("+describe(candidate.lines())+")"
                         +"\nTiền đã giữ lại từ khoản thực thu: "+retained+"\nTổng được hoàn: "+refundTotal
+                        +(candidate.allocatedRefunds().signum()>0?" (gồm "+candidate.allocatedRefunds()+" đã hoàn/đang chờ hoàn trước đó; hoàn thêm "
+                                +held.subtract(retained)+")":"")
                         +"\nNếu chưa có khoản thực thu, phí chỉ được ghi nhận; hệ thống không tự thu tiền. Hoàn CASH chờ lễ tân thực trả; MOCK chỉ là mô phỏng.");
         return true;
+    }
+    /** Audit trail of the rule applied to each line; ruleNights null means the default first night. */
+    static String feeBasis(List<com.Hotel.Module_DatPhong.entity.NoShowPolicy.BookedLine> lines){
+        var out=new StringBuilder("[");
+        for(var line:lines){
+            if(out.length()>1)out.append(',');
+            out.append("{\"roomTypeId\":").append(line.roomTypeId())
+               .append(",\"ruleNights\":").append(line.feeNights()==null?"null":line.feeNights().toString())
+               .append(",\"chargedNights\":").append(com.Hotel.Module_DatPhong.entity.RoomTypeNoShowPolicy.chargedNights(line))
+               .append(",\"defaultFirstNight\":").append(line.feeNights()==null).append('}');
+        }
+        return out.append(']').toString();
+    }
+    private static String describe(List<com.Hotel.Module_DatPhong.entity.NoShowPolicy.BookedLine> lines){
+        var parts=new ArrayList<String>();
+        for(var line:lines)parts.add(line.feeNights()==null?"mặc định đêm đầu":
+                com.Hotel.Module_DatPhong.entity.RoomTypeNoShowPolicy.chargedNights(line)+" đêm đầu theo loại phòng");
+        return String.join("; ",parts);
     }
     @Transactional
     public com.Hotel.Module_DatPhong.entity.NoShowRestoration restore(String code,String reason,Receptionist actor){

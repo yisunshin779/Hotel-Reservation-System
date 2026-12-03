@@ -41,6 +41,16 @@ class SchemaCompatibilityCheckTest {
         int inventoryStart=oldInventory.lastIndexOf("CREATE OR REPLACE FUNCTION available_count(");
         int inventoryEnd=oldInventory.indexOf("$$;",inventoryStart)+3;
         new JdbcTemplate(source("inventory_without_inactive_filter")).execute("SET search_path TO hotel; "+oldInventory.substring(inventoryStart,inventoryEnd));
+        // OC-07.03 / OC-20.02 / OC-26.01: each of V37, V38 and V39 missing alone.
+        admin.execute("CREATE DATABASE no_hold_expiry_notice TEMPLATE full_schema");
+        String v12=Files.readString(Path.of("src/main/resources/db/migration/V8__hotel_operations_baseline.sql"));
+        int expiryStart=v12.indexOf("CREATE OR REPLACE FUNCTION expire_holds()");
+        int expiryEnd=v12.indexOf("END $$;",expiryStart)+"END $$;".length();
+        new JdbcTemplate(source("no_hold_expiry_notice")).execute("SET search_path TO hotel; "+v12.substring(expiryStart,expiryEnd));
+        admin.execute("CREATE DATABASE no_no_show_policy TEMPLATE full_schema");
+        new JdbcTemplate(source("no_no_show_policy")).execute("ALTER TABLE hotel.reservation_details DISABLE TRIGGER snapshot_no_show_policy");
+        admin.execute("CREATE DATABASE no_service_group_unique TEMPLATE full_schema");
+        new JdbcTemplate(source("no_service_group_unique")).execute("DROP INDEX hotel.uq_services_group_name");
         admin.execute("CREATE DATABASE mandatory_walkin_email TEMPLATE full_schema");
         new JdbcTemplate(source("mandatory_walkin_email")).execute("ALTER TABLE hotel.reservation_guest_contacts ALTER COLUMN email SET NOT NULL");
         admin.execute("CREATE DATABASE no_policy_snapshot TEMPLATE full_schema");
@@ -68,7 +78,7 @@ class SchemaCompatibilityCheckTest {
         // Every V11 and V13 marker is present, V12 was skipped (no Flyway history is consulted).
         operational("v13_without_v12");
         migration("v13_without_v12", "V9__legacy_jpa_tables.sql", "V10__google_subject.sql",
-                "V11__booking_identity_bridge.sql", "V13__account_sessions_audit_outbox.sql", "V14__account_profile_changes.sql", "V15__room_description.sql", "V16__cancellation_policy_snapshot.sql", "V17__reservation_cancellation.sql", "V18__reservation_changes.sql", "V19__optional_cancellation_reason.sql", "V20__booking_confirmation.sql", "V21__late_arrival_deadline.sql", "V22__no_show_processing.sql", "V23__branch_management.sql", "V24__service_catalogue_management.sql", "V25__append_only_audit.sql", "V26__security_audit_context.sql", "V27__promotion_management.sql", "V28__seasonal_price_management.sql", "V29__room_maintenance_management.sql", "V30__housekeeping_room_issues.sql", "V31__review_criteria.sql", "V32__walk_in_optional_contact_email.sql", "V33__inactive_room_inventory.sql", "V34__room_catalogue_version.sql", "V35__open_oc_business_rules.sql", "V36__cancellation_policy_defaults.sql");
+                "V11__booking_identity_bridge.sql", "V13__account_sessions_audit_outbox.sql", "V14__account_profile_changes.sql", "V15__room_description.sql", "V16__cancellation_policy_snapshot.sql", "V17__reservation_cancellation.sql", "V18__reservation_changes.sql", "V19__optional_cancellation_reason.sql", "V20__booking_confirmation.sql", "V21__late_arrival_deadline.sql", "V22__no_show_processing.sql", "V23__branch_management.sql", "V24__service_catalogue_management.sql", "V25__append_only_audit.sql", "V26__security_audit_context.sql", "V27__promotion_management.sql", "V28__seasonal_price_management.sql", "V29__room_maintenance_management.sql", "V30__housekeeping_room_issues.sql", "V31__review_criteria.sql", "V32__walk_in_optional_contact_email.sql", "V33__inactive_room_inventory.sql", "V34__room_catalogue_version.sql", "V35__open_oc_business_rules.sql", "V36__cancellation_policy_defaults.sql", "V37__hold_expiry_notice.sql", "V38__room_type_no_show_policy.sql", "V39__service_name_unique_per_group.sql");
         // Fully migrated, then an operator re-runs the pre-V12 cancel_reservation body from 02_operations.sql.
         Flyway.configure().dataSource(source("v12_reverted")).schemas("hotel").load().migrate();
         String operations = Files.readString(Path.of("../Hotel_Database/sql/02_operations.sql"));
@@ -230,6 +240,20 @@ class SchemaCompatibilityCheckTest {
                 jdbc.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
             }
         }
+    }
+
+    @Test
+    void canonicalStartupNamesTheMissingHoldNoticeNoShowPolicyOrServiceGroupMigration(){
+        assertTrue(problems("full_schema",true,true).isEmpty(),problems("full_schema",true,true).toString());
+        for(var expected:java.util.Map.of("no_hold_expiry_notice","V37__hold_expiry_notice.sql","no_no_show_policy","V38__room_type_no_show_policy.sql",
+                "no_service_group_unique","V39__service_name_unique_per_group.sql").entrySet()){
+            var found=problems(expected.getKey(),true,true);
+            assertEquals(1,found.size(),found.toString());assertTrue(found.get(0).contains(expected.getValue()),found.toString());
+            assertTrue(problems(expected.getKey(),false,true).isEmpty());
+        }
+        checkOn("no_hold_expiry_notice").withPropertyValues("hotel.booking.canonical-enabled=true").run(context->{
+            assertNotNull(context.getStartupFailure());assertTrue(rootMessage(context.getStartupFailure()).contains("V37"));
+        });
     }
 
     @Test

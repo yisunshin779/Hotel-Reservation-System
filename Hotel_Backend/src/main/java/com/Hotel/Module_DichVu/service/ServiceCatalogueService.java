@@ -40,7 +40,8 @@ public class ServiceCatalogueService {
         repository.requireBranch(branch);
         try{return repository.create(branch,name.strip(),group.name(),unit.strip(),price,actor);}catch(DataIntegrityViolationException ex){
             if(ex.getMostSpecificCause() instanceof java.sql.SQLException sql && "23505".equals(sql.getSQLState())
-                    && (sql.getMessage().contains("uq_services_normalized_name") || sql.getMessage().contains("services_branch_id_category_name_key")))
+                    && (sql.getMessage().contains("uq_services_group_name") || sql.getMessage().contains("uq_services_normalized_name")
+                        || sql.getMessage().contains("services_branch_id_category_name_key")))
                 throw new CatalogueValidationException(409,Map.of("name","Service name already exists in this branch and group."));
             throw ex;
         }

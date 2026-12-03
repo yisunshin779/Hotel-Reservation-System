@@ -35,14 +35,27 @@ public class JdbcNoShowRepository implements NoShowRepository {
                     coalesce((SELECT sum(amount) FROM hotel.payments WHERE reservation_id=r.id AND status='PAID'),0) AS paid,
                     coalesce((SELECT sum(amount) FROM hotel.refunds WHERE reservation_id=r.id AND status IN ('PENDING','DONE')),0) AS allocated
                 FROM hotel.reservations r WHERE r.id=?
-                """,(rs,row)->new Candidate(rs.getLong("id"),rs.getString("code"),jdbc.query("""
-                        SELECT n.room_type_id,n.quantity,n.nightly_price FROM hotel.reservation_nights n
-                        JOIN hotel.reservation_details d ON d.id=n.reservation_detail_id JOIN hotel.reservations r ON r.id=d.reservation_id
-                        WHERE r.id=? AND n.stay_date=r.check_in ORDER BY n.room_type_id
-                        """,(line,index)->new com.Hotel.Module_DatPhong.entity.NoShowPolicy.BookedNight(line.getLong(1),line.getInt(2),line.getBigDecimal(3)),id),
+                """,(rs,row)->new Candidate(rs.getLong("id"),rs.getString("code"),lines(id),
                         rs.getBigDecimal("paid"),rs.getBigDecimal("allocated")),id).stream().findFirst();
     }
-    public void mark(Candidate candidate,BigDecimal fee,BigDecimal retained,BigDecimal refundTotal){
+    /** Each reservation line with the no-show rule snapshotted when it was booked and its booked nights in stay order. */
+    private List<com.Hotel.Module_DatPhong.entity.NoShowPolicy.BookedLine> lines(long reservation){
+        var nights=new LinkedHashMap<Long,List<com.Hotel.Module_DatPhong.entity.NoShowPolicy.BookedNight>>();
+        var rules=new HashMap<Long,Integer>();var types=new HashMap<Long,Long>();
+        jdbc.query("""
+                SELECT d.id,d.room_type_id,d.no_show_fee_nights,n.quantity,n.nightly_price
+                FROM hotel.reservation_details d JOIN hotel.reservations r ON r.id=d.reservation_id
+                JOIN hotel.reservation_nights n ON n.reservation_detail_id=d.id AND n.stay_date>=r.check_in
+                WHERE r.id=? ORDER BY d.room_type_id,d.id,n.stay_date
+                """,rs->{
+                    long detail=rs.getLong(1);types.put(detail,rs.getLong(2));rules.put(detail,(Integer)rs.getObject(3));
+                    nights.computeIfAbsent(detail,key->new ArrayList<>()).add(
+                            new com.Hotel.Module_DatPhong.entity.NoShowPolicy.BookedNight(rs.getLong(2),rs.getInt(4),rs.getBigDecimal(5)));
+                },reservation);
+        return nights.entrySet().stream().map(e->new com.Hotel.Module_DatPhong.entity.NoShowPolicy.BookedLine(types.get(e.getKey()),rules.get(e.getKey()),
+                List.copyOf(e.getValue()))).toList();
+    }
+    public void mark(Candidate candidate,BigDecimal fee,BigDecimal retained,BigDecimal refundTotal,String feeBasis){
         jdbc.update("UPDATE hotel.reservations SET status='NO_SHOW',version=version+1,updated_at=clock_timestamp() WHERE id=?",candidate.id());
         jdbc.update("INSERT INTO hotel.no_show_outcomes(reservation_id,fee,retained,refund_total) VALUES(?,?,?,?)",candidate.id(),fee,retained,refundTotal);
         jdbc.update("UPDATE hotel.promotion_usages SET reversed_at=clock_timestamp() WHERE reservation_id=? AND reversed_at IS NULL",candidate.id());
@@ -54,8 +67,9 @@ public class JdbcNoShowRepository implements NoShowRepository {
                 """,candidate.id());
         jdbc.update("""
                 INSERT INTO hotel.audit_logs(action,entity_name,entity_id,after_data)
-                VALUES('RESERVATION_NO_SHOW','reservations',?,jsonb_build_object('fee',?::numeric,'retained',?::numeric,'refundTotal',?::numeric))
-                """,candidate.id(),fee,retained,refundTotal);
+                VALUES('RESERVATION_NO_SHOW','reservations',?,jsonb_build_object('fee',?::numeric,'retained',?::numeric,'refundTotal',?::numeric,
+                    'feeBasis',?::jsonb,'paid',?::numeric,'priorRefunds',?::numeric))
+                """,candidate.id(),fee,retained,refundTotal,feeBasis,candidate.paid(),candidate.allocatedRefunds());
     }
     public void link(long reservation,List<ReservationCancellation.Refund> refunds){
         for(var refund:refunds){

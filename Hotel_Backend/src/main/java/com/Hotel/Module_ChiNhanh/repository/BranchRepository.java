@@ -10,6 +10,9 @@ public interface BranchRepository {
     Branch find(long id,boolean lock);
     Branch create(Information information,long actor);
     Branch update(Branch before,Information information,long actor);
-    boolean hasReservationsBlockingDeactivation(long branchId);
+    /** total counts every blocking reservation; listed holds the first rows (by check_in, id), both from one statement. */
+    record BlockingReservations(long total,List<com.Hotel.Module_ChiNhanh.entity.BranchDeactivationBlockedException.BlockingReservation> listed) {}
+    /** D-2026-12-02-03: CHECKED_IN, or CONFIRMED / live PENDING_PAYMENT arriving from today (branch time zone). */
+    BlockingReservations reservationsBlockingDeactivation(long branchId,int limit);
     Branch deactivate(Branch before,long actor);
 }

@@ -6,7 +6,7 @@ import java.time.LocalDate;
 import java.util.*;
 
 public interface NoShowRepository {
-    record Candidate(long id,String code,List<com.Hotel.Module_DatPhong.entity.NoShowPolicy.BookedNight> firstNight,BigDecimal paid,BigDecimal allocatedRefunds) {}
+    record Candidate(long id,String code,List<com.Hotel.Module_DatPhong.entity.NoShowPolicy.BookedLine> lines,BigDecimal paid,BigDecimal allocatedRefunds) {}
     record Outcome(String code,BigDecimal retained,BigDecimal refundTotal) {}
     record RestoreCandidate(long id,String code,long branchId,String status,LocalDate today,LocalDate checkout,long version,
         boolean hasOutcome,BigDecimal fee,BigDecimal retained,BigDecimal refundTotal) {}
@@ -15,7 +15,7 @@ public interface NoShowRepository {
     boolean ownsRefund(long reservation,long refund);
     List<Long> due();
     Optional<Candidate> lockDue(long id);
-    void mark(Candidate candidate,BigDecimal fee,BigDecimal retained,BigDecimal refundTotal);
+    void mark(Candidate candidate,BigDecimal fee,BigDecimal retained,BigDecimal refundTotal,String feeBasis);
     void link(long reservation,List<ReservationCancellation.Refund> refunds);
     RestoreCandidate lockForRestore(String code,long branchId);
     List<Long> roomTypes(long reservation);
