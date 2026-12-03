@@ -12,6 +12,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.Hotel.Module_TaiKhoan.dto.AccountProfileResponseDTO;
+import com.Hotel.Module_TaiKhoan.dto.ChangePasswordRequestDTO;
+import com.Hotel.Module_TaiKhoan.exception.AccountAccessDeniedException;
+import com.Hotel.Module_TaiKhoan.security.JwtTokenProvider;
 import com.Hotel.Module_TaiKhoan.dto.GoogleLoginRequestDTO;
 import com.Hotel.Module_TaiKhoan.dto.UpdateProfileRequestDTO;
 import com.Hotel.Module_TaiKhoan.service.AccountService;
@@ -36,6 +39,17 @@ public class AccountController {
                                            @Valid @RequestBody GoogleLoginRequestDTO request) {
         authService.linkGoogle(authentication.getName(), request.getIdToken());
         return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/me/password")
+    public ResponseEntity<?> changeMyPassword(Authentication authentication,
+                                              @Valid @RequestBody ChangePasswordRequestDTO request) {
+        if (!(authentication.getDetails() instanceof JwtTokenProvider.Session session)) {
+            throw new AccountAccessDeniedException("SESSION_REVOKED", "Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.");
+        }
+        authService.changePassword(session, request);
+        return ResponseEntity.ok(Map.of("status", "success",
+                "message", "Đã đổi mật khẩu. Vui lòng đăng nhập lại bằng mật khẩu mới."));
     }
 
     @GetMapping("/me")

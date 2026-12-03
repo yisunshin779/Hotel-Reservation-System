@@ -10,7 +10,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(basePackages = {"com.Hotel.Module_TaiKhoan", "com.Hotel.Module_DatPhong"})
+@RestControllerAdvice(basePackages = {"com.Hotel.Module_TaiKhoan", "com.Hotel.Module_DatPhong", "com.Hotel.Module_DichVu"})
 public class GlobalExceptionHandler {
 
     /**

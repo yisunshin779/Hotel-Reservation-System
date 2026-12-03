@@ -1,6 +1,7 @@
 import { BACKEND_ENABLED } from './api/backend'
 import LiveSearchPage from './pages/LiveSearchPage'
-import LivePaymentPage, { BookingLookup } from './pages/LivePaymentPage'
+import LivePaymentPage from './pages/LivePaymentPage'
+import LiveMyBookingsPage from './pages/LiveMyBookingsPage'
 import LiveReportsPage from './pages/dashboard/LiveReportsPage'
 import LiveHousekeepingPage from './pages/dashboard/LiveHousekeepingPage'
 import LiveStayPage from './pages/dashboard/LiveStayPage'
@@ -62,9 +63,9 @@ export default function App() {
         <Route element={<RequireRole roles={['guest']} />}>
           <Route path="book" element={BACKEND_ENABLED ? <Navigate to="/search" replace /> : <BookingPage />} />
           <Route path="pay/:id" element={BACKEND_ENABLED ? <LivePaymentPage /> : <PaymentPage />} />
-          <Route path="my-bookings" element={BACKEND_ENABLED ? <BookingLookup /> : <MyBookingsPage />} />
-          <Route path="amenities/:id/book" element={BACKEND_ENABLED ? <div className="card">Chức năng này chưa sẵn sàng. Vui lòng liên hệ khách sạn để được hỗ trợ.</div> : <AmenityBookingPage />} />
-          <Route path="my-amenities" element={BACKEND_ENABLED ? <div className="card">Chức năng này chưa sẵn sàng. Vui lòng liên hệ khách sạn để được hỗ trợ.</div> : <MyAmenitiesPage />} />
+          <Route path="my-bookings" element={BACKEND_ENABLED ? <LiveMyBookingsPage /> : <MyBookingsPage />} />
+          <Route path="amenities/:id/book" element={<AmenityBookingPage />} />
+          <Route path="my-amenities" element={<MyAmenitiesPage />} />
         </Route>
       </Route>
 

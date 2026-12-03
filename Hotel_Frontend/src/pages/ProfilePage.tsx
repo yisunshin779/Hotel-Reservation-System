@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ProfileApi, USE_MOCK_AUTH } from '../api/hotel'
@@ -10,6 +11,7 @@ const ROLE_LABEL: Record<string, string> = {
   receptionist: 'Lễ tân',
   manager: 'Quản lý',
   admin: 'Quản trị viên',
+  housekeeping: 'Dọn phòng',
 }
 
 export default function ProfilePage() {
@@ -20,17 +22,21 @@ export default function ProfilePage() {
   const [cur, setCur] = useState('')
   const [pw, setPw] = useState('')
   const [pw2, setPw2] = useState('')
+  const navigate = useNavigate()
 
   const phoneOk = phone === '' || /^0\d{9}$/.test(phone)
-  const pwOk = pw.length >= 8 && /[A-Za-z]/.test(pw) && /\d/.test(pw)
+  const pwOk = pw.length >= 8 && /[A-Za-z]/.test(pw) && /\d/.test(pw) && (USE_MOCK_AUTH || /^[A-Za-z\d]+$/.test(pw))
 
   const save = useMutation({
     mutationFn: () => ProfileApi.update(user!.email, { fullName: name, phone, cccd: user?.cccd ?? '' }),
     onSuccess: (u) => setUser(u),
   })
   const change = useMutation({
-    mutationFn: () => ProfileApi.changePassword(user!.email, cur, pw),
-    onSuccess: () => { setCur(''); setPw(''); setPw2('') },
+    mutationFn: () => ProfileApi.changePassword(user!.email, cur, pw, pw2),
+    onSuccess: () => {
+      setCur(''); setPw(''); setPw2('')
+      if (!USE_MOCK_AUTH) navigate('/login', { replace: true, state: { passwordChanged: true } })
+    },
   })
 
   if (!user) return null
@@ -41,7 +47,7 @@ export default function ProfilePage() {
   }
   function submitPassword(e: FormEvent) {
     e.preventDefault()
-    if (pwOk && pw === pw2) change.mutate()
+    if (cur && pwOk && pw === pw2 && cur !== pw) change.mutate()
   }
 
   return (
@@ -78,28 +84,30 @@ export default function ProfilePage() {
             </button>
           </form>
 
-          {USE_MOCK_AUTH ? <form className="panel motion-profile-panel" onSubmit={submitPassword}>
+          <form className="panel motion-profile-panel" onSubmit={submitPassword}>
             <h2>{t('Đổi mật khẩu')}</h2>
             <label>
               {t('Mật khẩu hiện tại')}
-              <input type="password" required value={cur} onChange={(e) => setCur(e.target.value)} />
+              <input type="password" autoComplete="current-password" required value={cur} onChange={(e) => setCur(e.target.value)} />
             </label>
             <label>
               {t('Mật khẩu mới')}
-              <input type="password" required value={pw} onChange={(e) => setPw(e.target.value)} />
-              {pw && !pwOk && <small className="err">{t('Tối thiểu 8 ký tự, có cả chữ và số.')}</small>}
+              <input type="password" autoComplete="new-password" minLength={8} required value={pw} onChange={(e) => setPw(e.target.value)} />
+              {pw && !pwOk && <small className="err">{t(USE_MOCK_AUTH ? 'Tối thiểu 8 ký tự, có cả chữ và số.' : 'Tối thiểu 8 ký tự, chỉ gồm chữ Latin và số.')}</small>}
             </label>
             <label>
               {t('Nhập lại mật khẩu mới')}
-              <input type="password" required value={pw2} onChange={(e) => setPw2(e.target.value)} />
+              <input type="password" autoComplete="new-password" minLength={8} required value={pw2} onChange={(e) => setPw2(e.target.value)} />
+              {pw && pw === cur && <small className="err">Mật khẩu mới phải khác mật khẩu hiện tại.</small>}
               {pw2 && pw !== pw2 && <small className="err">{t('Mật khẩu nhập lại chưa khớp.')}</small>}
             </label>
             {change.error && <p className="err">{t((change.error as Error).message)}</p>}
             {change.isSuccess && <p className="ok-msg">{t('✓ Đã đổi mật khẩu.')}</p>}
-            <button className="btn primary shine" disabled={change.isPending || !cur || !pwOk || pw !== pw2}>
+            <button className="btn primary shine" disabled={change.isPending || !cur || !pwOk || pw !== pw2 || cur === pw}>
               {change.isPending ? t('Đang xử lý...') : t('Đổi mật khẩu')}
             </button>
-          </form> : <div className="panel motion-profile-panel"><h2>Đổi mật khẩu</h2><p className="mut">Backend gửi liên kết đặt lại mật khẩu qua email. Dùng mục “Quên mật khẩu?” ở trang đăng nhập.</p></div>}
+            {!USE_MOCK_AUTH && <p className="mut">Sau khi đổi mật khẩu, bạn sẽ cần đăng nhập lại trên các thiết bị.</p>}
+          </form>
         </div>
       </div>
     </div>

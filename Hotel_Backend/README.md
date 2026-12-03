@@ -46,3 +46,25 @@ V11 giữ lại đơn cũ và các nguồn danh tính để chuyển tiếp. Chu
 - [Report và hướng dẫn chạy demo](src/main/java/com/Hotel/Module_Report/README.md)
 
 Các báo cáo DOCX ngày 14/11 và 21/11 trong `docs/` ghi lại tiến độ tại thời điểm lập báo cáo.
+
+## Phòng mẫu cho database local
+
+Flyway tạo schema nhưng không tự nạp danh mục phòng. Database local mới có thể tìm phòng thành công nhưng trả kết quả rỗng vì chưa có chi nhánh/hạng phòng/phòng.
+Sau khi chạy backend local và Flyway hoàn tất, từ thư mục gốc repo chạy:
+
+    .\Hotel_Backend\scripts\seed-local-inventory.ps1
+
+Công cụ chỉ kết nối su_hotel_local trên 127.0.0.1:5433. Khi danh mục còn trống, công cụ nạp phần inventory của Hotel_Database/sql/03_seed.sql: 3 chi nhánh, 9 hạng phòng, 45 phòng.
+Không nạp khách, dịch vụ hoặc khuyến mãi; không thay đổi tài khoản hiện tại. Nếu đã có phòng, công cụ không ghi thêm dữ liệu. Danh mục dở dang cần kiểm tra thủ công. Toàn bộ thao tác chạy trong một transaction.
+## Đổi mật khẩu từ trang hồ sơ
+
+PUT /api/v1/accounts/me/password dùng Bearer JWT và nhận matKhauHienTai, matKhauMoi, nhapLaiMatKhauMoi. Mật khẩu mới theo cùng quy tắc đăng ký: tối thiểu 8 ký tự, có chữ Latin và số, không ký tự đặc biệt; phải khác mật khẩu hiện tại.
+API lấy chủ tài khoản từ phiên đã xác thực, khóa tài khoản và kiểm tra lại trạng thái/phiên trước khi đổi. Sai mật khẩu hiện tại được tính vào bộ đếm khóa tạm 5 lần/15 phút hiện có. Đổi thành công băm lại mật khẩu, thu hồi các JWT cũ, vô hiệu liên kết reset đã cấp và xếp email thông báo trong cùng transaction. Không cần gửi email xác thực trước khi đổi bằng mật khẩu hiện tại.
+Frontend mở lại form cho cả chế độ backend và demo; ở chế độ backend, sau thành công chuyển về đăng nhập và xóa phiên trên trình duyệt. AccountBookingIntegrationTest có 4 kiểm thử changePassword cho luồng này, chạy trên PostgreSQL nhúng riêng.
+
+## Lịch sử đơn của khách và yêu cầu tiện ích (V14)
+
+GET /api/v1/bookings/mine dùng chủ tài khoản từ JWT và liên kết account_user_links -> customers; trả items, total, page, size. Bộ lọc search (mã/chi nhánh/hạng phòng), paymentStatus và status; page từ 0, size 1..100. Trạng thái tiền: PENDING, UNPAID, PARTIAL, PAID, REFUNDED, NOT_DUE. Tổng thu/hoàn được gộp riêng để tránh nhân dòng; tổng tiền dùng hóa đơn CLOSED nếu có, nếu chưa có dùng quoted_total. Hết giữ phòng được hiển thị EXPIRED ngay cả trước khi job quét. Không ghi PAID chỉ vì đã chọn CASH hay mở QR.
+V14 thêm hotel.amenity_bookings, không sửa hoặc xóa lịch sử đặt phòng hiện có. API /api/v1/amenity-bookings/options trả chi nhánh, POST nhận amenityId, branchId, date, time, guests, note; GET /mine phân trang/tìm kiếm/lọc status; POST /{id}/cancel chỉ hủy yêu cầu PENDING của chủ tài khoản, retry CANCELLED giữ nguyên. Khóa tài khoản và unique active slot ngăn gửi trùng. Giờ lịch dùng Asia/Ho_Chi_Minh. Trạng thái ban đầu PENDING, paymentStatus NOT_REQUESTED; không tạo giao dịch tiền hoặc tự xác nhận chỗ.
+Chưa bổ sung giao diện nhân viên duyệt lịch dịch vụ hoặc thu tiền dịch vụ đặt trước. Lịch sử mới được lưu trong database; các lịch demo cũ vẫn ở trình duyệt và không tự nhập thành yêu cầu thật.
+AccountBookingIntegrationTest có các kiểm thử history* và kiểm tra nâng cấp legacy tới V14, dùng PostgreSQL nhúng riêng.

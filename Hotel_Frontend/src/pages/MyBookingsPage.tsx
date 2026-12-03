@@ -8,6 +8,8 @@ import { STATUS_LABEL, serviceTotal, vnd } from '../lib'
 import { useAuth } from '../store/auth'
 import type { Reservation } from '../types'
 import ExitMount from '../components/ExitMount'
+import { HistoryNav } from '../components/HistoryControls'
+import './BookingHistory.css'
 
 export default function MyBookingsPage() {
   const queryClient = useQueryClient()
@@ -33,6 +35,7 @@ export default function MyBookingsPage() {
   return (
     <>
       <h1>Đơn của tôi</h1>
+      <HistoryNav />
 
       {list.isLoading && <p>Đang tải...</p>}
       {list.error && <p className="err">{(list.error as Error).message}</p>}

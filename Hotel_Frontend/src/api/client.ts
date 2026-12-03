@@ -1,8 +1,11 @@
 import axios from 'axios'
 import { useAuth } from '../store/auth'
+import { getApiErrorMessage } from './errors'
 
+// Same-origin /api requests use Vite's proxy during local development.
+// An explicit URL remains available for deployments with a separate API host.
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api',
+  baseURL: import.meta.env.VITE_API_BASE_URL?.trim() || '/api',
   timeout: 15000,
 })
 
@@ -16,12 +19,6 @@ api.interceptors.response.use(
   (res) => res,
   async (err) => {
     if (err.response?.status === 401) useAuth.getState().logout()
-    let body = err.response?.data
-    if (body instanceof Blob) {
-      const text = await body.text()
-      try { body = JSON.parse(text) } catch { body = text }
-    }
-    const message = typeof body === 'string' ? body : body?.message
-    return Promise.reject(new Error(message ?? 'Không kết nối được máy chủ.'))
+    return Promise.reject(new Error(await getApiErrorMessage(err)))
   }
 )

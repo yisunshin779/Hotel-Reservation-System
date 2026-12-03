@@ -24,7 +24,7 @@ export default function GuestGuidePage() {
       <section id="dat-phong" className="guide-section">
         <h2>Đặt phòng trong ba bước</h2>
         <div className="guide-steps">{STEPS.map((step, index) => <article key={step.title}>
-          <span>0{index + 1}</span><h3>{step.title}</h3><p>{step.text}</p><Link to={step.to}>{step.action} →</Link>
+          <span>0{index + 1}</span><h3>{step.title}</h3><p>{step.text}</p><Link className="btn nav-cta" to={step.to}>{step.action}</Link>
         </article>)}</div>
       </section>
       <section id="cau-hoi" className="guide-section">

@@ -297,3 +297,75 @@ body { background: var(--bg); color: var(--ink); }
 .notification-trigger svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .dsh-top .dd { margin-left: auto; }
 .dd:has(.notification-trigger) .caret { display: none; }
+
+
+/* Clear navigation actions, preserving the existing brown/gold palette. */
+.page a.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  min-height: 44px; padding: 10px 18px; border: 1px solid #ba8a50; border-radius: 10px;
+  background: #fff1d9; color: #754316; font-weight: 600; font-size: 14px; line-height: 1.5;
+  box-shadow: 0 3px 0 rgb(139 87 32 / 10%); text-align: center;
+  transition: background .2s, border-color .2s, box-shadow .2s, transform .2s;
+}
+.page a.btn:hover {
+  background: #f8e0b6; border-color: #9b6027;
+  box-shadow: 0 6px 16px rgb(139 87 32 / 16%); transform: translateY(-1px);
+}
+.page a.btn.primary { background: #96551d; border-color: #96551d; color: #fff; box-shadow: 0 4px 10px rgb(139 76 21 / 18%); }
+.page a.btn.primary:hover { background: #7d4315; border-color: #7d4315; box-shadow: 0 7px 18px rgb(139 76 21 / 25%); }
+.page a.btn:focus-visible, .page .ecard:focus-visible, .top nav a:focus-visible, .top nav .dd-btn:focus-visible {
+  outline: 3px solid #9a5b23; outline-offset: 4px;
+}
+.page .hero-cta .btn.big { min-height: 50px; padding: 13px 25px; font-size: 16px; }
+.page .hero-cta .btn.ghost-light { background: #fff8ec; border-color: #fff8ec; color: #754316; backdrop-filter: none; box-shadow: 0 5px 20px rgb(0 0 0 / 12%); }
+.page .hero-cta .btn.ghost-light:hover { background: #ffe8bf; border-color: #ffe8bf; }
+.home .explore { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.home .ecard { border-color: #dfc4a0; padding: 22px 20px; }
+.home .ecard:hover { border-color: #b47a3d; }
+.home .ecard .ico { background: #f7e3c3; color: #8e4c17; }
+.home .ecard .more {
+  display: inline-flex; align-items: center; justify-content: center; align-self: flex-start;
+  min-height: 42px; margin-top: 10px; padding: 9px 12px; border: 1px solid #cf9c5c;
+  border-radius: 8px; background: #fff0d4; color: #754316; font-size: 14px; font-weight: 600;
+  box-shadow: 0 2px 0 rgb(139 87 32 / 8%); transition: background .2s, border-color .2s;
+}
+.home .ecard:hover .more, .home .ecard:focus-visible .more { background: #96551d; border-color: #96551d; color: #fff; }
+.home .cta .btn.primary { background: #fff; border-color: #fff; color: #814716; }
+.home .cta .btn.primary:hover { background: #ffe8bf; border-color: #ffe8bf; }
+.amenity-card-body > .btn { width: 100%; }
+.amenity-detail-copy > .btn { min-width: 210px; }
+.amenity-empty { text-align: center; padding: 34px 24px; }
+.amenity-empty h2 { margin: 0 0 10px; font-size: 21px; }
+.amenity-empty p { color: var(--mut); margin: 0 0 22px; }
+.ph-row > .btn { flex: none; }
+.guide-steps article > .btn { align-self: flex-start; margin-top: auto; }
+.page .guide-jump a {
+  background: #fff0d8; border-color: #c9985d; color: #754316; min-height: 42px;
+  font-size: 14px; font-weight: 600; box-shadow: 0 2px 0 rgb(139 87 32 / 8%);
+}
+.page .guide-jump a:hover { background: #f8e0b6; border-color: #9b6027; }
+.top nav > a { font-weight: 600; background: #fff6e7; border: 1px solid #e1c59f; color: #784717; }
+.top nav > a:hover, .top nav > a.active { background: #f8e0b6; border-color: #bb8748; color: #6b3b12; }
+.top nav > .dd > .dd-btn { font-weight: 600; color: #70451f; border: 1px solid #e5d3b9; background: #fffaf2; }
+.top nav > .dd > .dd-btn:hover, .top nav > .dd > .dd-btn.open { background: #f8e0b6; border-color: #bb8748; }
+@media (max-width: 1000px) { .home .explore { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .home .explore { grid-template-columns: minmax(0, 1fr); }
+  .home .ecard .more { align-self: stretch; }
+  .page .hero-cta .btn { width: min(100%, 300px); }
+  .page .about-step > .btn { justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page a.btn, .home .ecard .more { transition: none; }
+  .page a.btn:hover { transform: none; }
+}
+
+/* Keep the stronger navigation controls readable on narrow screens. */
+@media (max-width: 600px) {
+  .top { height: auto; min-height: 64px; flex-wrap: wrap; padding: 10px 12px; gap: 8px; }
+  .top > .logo { flex: 1; margin-right: 0; }
+  .top > nav { order: 2; flex: 0 0 100%; gap: 6px; justify-content: stretch; }
+  .top nav > .dd { flex: 1; min-width: 0; }
+  .top nav > .dd > .dd-btn { width: 100%; justify-content: center; gap: 5px; padding: 9px 8px; font-size: 13px; white-space: nowrap; }
+  .top nav > a { flex: none; padding: 9px 10px; font-size: 13px; white-space: nowrap; }
+}

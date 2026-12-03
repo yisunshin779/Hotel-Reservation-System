@@ -155,9 +155,9 @@ class AccountBookingIntegrationTest {
         assertEquals(1, legacy.queryForObject("SELECT hotel.expire_holds()", Integer.class));
         assertEquals("ACTIVE", legacy.queryForObject("SELECT state FROM hotel.payment_intents WHERE id=?", String.class, intent));
 
-        assertEquals(2, flyway.migrate().migrationsExecuted);
+        assertEquals(4, flyway.migrate().migrationsExecuted);
         assertEquals(0, flyway.migrate().migrationsExecuted);
-        assertEquals("13", flyway.info().current().getVersion().getVersion());
+        assertEquals("15", flyway.info().current().getVersion().getVersion());
         assertEquals("CANCELLED", legacy.queryForObject("SELECT state FROM hotel.payment_intents WHERE id=?", String.class, intent));
         assertEquals("FAILED", legacy.queryForObject("SELECT status::text FROM hotel.payments WHERE id=?", String.class, pending));
         assertEquals("RELEASED", legacy.queryForObject("SELECT outcome FROM hotel.payment_reconciliation_items WHERE intent_id=?", String.class, intent));
@@ -1544,4 +1544,294 @@ class AccountBookingIntegrationTest {
             ReflectionTestUtils.setField(policy, "maxNights", original);
         }
     }
+
+    @Test
+    void changePasswordChecksCurrentPasswordRevokesSessionsAndResetLinks() throws Exception {
+        String email = "profile-change@example.test";
+        registerAndVerify(email);
+        String before = loginBearer(email);
+        Account account = accounts.findByEmail(email).orElseThrow();
+        auth.forgotPassword(email);
+        assertTrue(jdbc.queryForObject("SELECT count(*) FROM hotel.verification_token WHERE account_id=? AND loai_token='RESET_PASSWORD'",
+                Integer.class, account.getId()) > 0);
+
+        mvc.perform(put("/api/v1/accounts/me/password").header("Authorization", before).contentType("application/json")
+                .content("{\"matKhauHienTai\":\"SampleOnly123\",\"matKhauMoi\":\"ChangedPass123\",\"nhapLaiMatKhauMoi\":\"ChangedPass123\"}"))
+                .andExpect(status().isOk());
+        Account changed = accounts.findById(account.getId()).orElseThrow();
+        assertEquals(account.getTokenVersion() + 1, changed.getTokenVersion());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotel.verification_token WHERE account_id=? AND loai_token='RESET_PASSWORD'",
+                Integer.class, account.getId()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM hotel.account_email_outbox WHERE account_id=? AND purpose='PASSWORD_CHANGED'",
+                Integer.class, account.getId()));
+        mvc.perform(get("/api/v1/accounts/me").header("Authorization", before)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/auth/login").contentType("application/json")
+                .content("{\"email\":\"" + email + "\",\"matKhau\":\"SampleOnly123\"}")).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/auth/login").contentType("application/json")
+                .content("{\"email\":\"" + email + "\",\"matKhau\":\"ChangedPass123\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.token").isNotEmpty());
+    }
+
+    @Test
+    void changePasswordRejectsBadInputAndCountsIncorrectCurrentPasswords() throws Exception {
+        String email = "profile-invalid@example.test";
+        registerAndVerify(email);
+        String token = loginBearer(email);
+        Account original = accounts.findByEmail(email).orElseThrow();
+        String url = "/api/v1/accounts/me/password";
+        for (String invalid : List.of(
+                "{\"matKhauHienTai\":\"SampleOnly123\",\"matKhauMoi\":\"short1\",\"nhapLaiMatKhauMoi\":\"short1\"}",
+                "{\"matKhauHienTai\":\"SampleOnly123\",\"matKhauMoi\":\"NewPass123!\",\"nhapLaiMatKhauMoi\":\"NewPass123!\"}",
+                "{\"matKhauHienTai\":\"SampleOnly123\",\"matKhauMoi\":\"NewPass123\",\"nhapLaiMatKhauMoi\":\"Mismatch123\"}",
+                "{\"matKhauHienTai\":\"SampleOnly123\",\"matKhauMoi\":\"SampleOnly123\",\"nhapLaiMatKhauMoi\":\"SampleOnly123\"}")) {
+            mvc.perform(put(url).header("Authorization", token).contentType("application/json").content(invalid))
+                    .andExpect(status().isBadRequest());
+        }
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            mvc.perform(put(url).header("Authorization", token).contentType("application/json")
+                    .content("{\"matKhauHienTai\":\"Incorrect123\",\"matKhauMoi\":\"NewPass123\",\"nhapLaiMatKhauMoi\":\"NewPass123\"}"))
+                    .andExpect(status().isBadRequest());
+            assertEquals(attempt, accounts.findById(original.getId()).orElseThrow().getSoLanDangNhapSai());
+        }
+        Account after = accounts.findById(original.getId()).orElseThrow();
+        assertNotNull(after.getThoiGianKhoa());
+        assertEquals(original.getMatKhau(), after.getMatKhau());
+        assertEquals(original.getTokenVersion(), after.getTokenVersion());
+        mvc.perform(put(url).header("Authorization", token).contentType("application/json")
+                .content("{\"matKhauHienTai\":\"SampleOnly123\",\"matKhauMoi\":\"NewPass123\",\"nhapLaiMatKhauMoi\":\"NewPass123\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void changePasswordRequiresAuthenticationAndRejectsRevokedSessionUnderLock() throws Exception {
+        mvc.perform(put("/api/v1/accounts/me/password").contentType("application/json")
+                .content("{\"matKhauHienTai\":\"SampleOnly123\",\"matKhauMoi\":\"NewPass123\",\"nhapLaiMatKhauMoi\":\"NewPass123\"}"))
+                .andExpect(status().isForbidden());
+        String email = "profile-revoked@example.test";
+        registerAndVerify(email);
+        String bearer = loginBearer(email);
+        var session = jwt.readSession(bearer.substring(7));
+        Account original = accounts.findByEmail(email).orElseThrow();
+        jdbc.update("UPDATE hotel.account SET token_version=token_version+1 WHERE id=?", original.getId());
+        assertThrows(com.Hotel.Module_TaiKhoan.exception.AccountAccessDeniedException.class, () ->
+                auth.changePassword(session, new com.Hotel.Module_TaiKhoan.dto.ChangePasswordRequestDTO(
+                        "SampleOnly123", "NewPass123", "NewPass123")));
+        assertEquals(original.getMatKhau(), accounts.findById(original.getId()).orElseThrow().getMatKhau());
+    }
+
+    @Test
+    void changePasswordCannotChangeAnotherAccountOrAnAccountWithoutLocalPassword() throws Exception {
+        registerAndVerify("profile-owner@example.test");
+        registerAndVerify("profile-other@example.test");
+        String before = loginBearer("profile-owner@example.test");
+        Account other = accounts.findByEmail("profile-other@example.test").orElseThrow();
+        mvc.perform(put("/api/v1/accounts/me/password").header("Authorization", before).contentType("application/json")
+                .content("{\"email\":\"profile-other@example.test\",\"matKhauHienTai\":\"SampleOnly123\",\"matKhauMoi\":\"NewPass123\",\"nhapLaiMatKhauMoi\":\"NewPass123\"}"))
+                .andExpect(status().isOk());
+        assertEquals(other.getMatKhau(), accounts.findById(other.getId()).orElseThrow().getMatKhau());
+        Account google = account("profile-google@example.test", "ROLE_USER", "DA_KICH_HOAT");
+        mvc.perform(put("/api/v1/accounts/me/password").header("Authorization", bearer(google)).contentType("application/json")
+                .content("{\"matKhauHienTai\":\"Anything123\",\"matKhauMoi\":\"NewPass123\",\"nhapLaiMatKhauMoi\":\"NewPass123\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+
+    @Test
+    void historyRoomPaymentsAreScopedFilteredAndPaginated() throws Exception {
+        long[] fixture=stayFixture("History Branch",6);
+        String email="history-owner@example.test";
+        registerAndVerify(email); registerAndVerify("history-other@example.test");
+        String bearer=loginBearer(email);
+        LocalDate from=LocalDate.now().plusDays(20);
+        var codes=new java.util.ArrayList<String>();
+        for(int i=0;i<5;i++) codes.add(canonical.hold(new BookingRequestDTO("hotel:"+fixture[1],1,from,from.plusDays(2),"",2),email,UUID.randomUUID()));
+        for(int i=1;i<5;i++) {
+            long rid=jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?",Long.class,codes.get(i));
+            jdbc.update("UPDATE hotel.reservations SET status='CONFIRMED' WHERE id=?",rid);
+            if(i==1) continue;
+            java.math.BigDecimal total=jdbc.queryForObject("SELECT quoted_total FROM hotel.reservations WHERE id=?",java.math.BigDecimal.class,rid);
+            java.math.BigDecimal amount=i==3?total.divide(java.math.BigDecimal.valueOf(2)):total;
+            long payment=jdbc.queryForObject("INSERT INTO hotel.payments(reservation_id,amount,method,status,obligation_key,paid_at) VALUES(?,?,'CASH','PAID',?,now()) RETURNING id",Long.class,rid,amount,"history:"+UUID.randomUUID());
+            if(i==4) {
+                for(int part=0;part<2;part++) jdbc.update("INSERT INTO hotel.refunds(payment_id,reservation_id,amount,status,idempotency_key,completed_at) VALUES(?,?,?,'DONE',?,now())",payment,rid,total.divide(java.math.BigDecimal.valueOf(2)),"history-refund:"+UUID.randomUUID());
+            }
+        }
+        var result=mvc.perform(get("/api/v1/bookings/mine").header("Authorization",bearer))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(5)).andReturn();
+        var body=json.readTree(result.getResponse().getContentAsString());
+        var states=new java.util.HashSet<String>();
+        for(var item:body.path("items")) { states.add(item.path("paymentStatus").asText()); assertTrue(item.path("remainingAmount").decimalValue().signum()>=0); }
+        assertEquals(java.util.Set.of("PENDING","UNPAID","PAID","PARTIAL","REFUNDED"),states);
+        mvc.perform(get("/api/v1/bookings/mine").header("Authorization",bearer).param("paymentStatus","PAID"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].code").value(codes.get(2)));
+        mvc.perform(get("/api/v1/bookings/mine").header("Authorization",bearer).param("search",codes.get(3)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].paymentStatus").value("PARTIAL"));
+        mvc.perform(get("/api/v1/bookings/mine").header("Authorization",bearer).param("size","2").param("page","1"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(5)).andExpect(jsonPath("$.items.length()").value(2));
+        mvc.perform(get("/api/v1/bookings/mine").header("Authorization",loginBearer("history-other@example.test")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get("/api/v1/bookings/mine")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/bookings/mine").header("Authorization",bearer).param("size","0")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/bookings/mine").header("Authorization",bearer).param("paymentStatus","FAKE")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void historyExpiredHoldsStayVisibleAndDoNotClaimPaymentIsDue() throws Exception {
+        long[] fixture=stayFixture("Expired History",1);
+        String email="history-expired@example.test";registerAndVerify(email);
+        LocalDate from=LocalDate.now().plusDays(30);
+        String code=canonical.hold(new BookingRequestDTO("hotel:"+fixture[1],1,from,from.plusDays(1),"",1),email,UUID.randomUUID());
+        jdbc.update("UPDATE hotel.reservations SET hold_expires_at=now()-interval '1 minute' WHERE code=?",code);
+        mvc.perform(get("/api/v1/bookings/mine").header("Authorization",loginBearer(email)).param("status","EXPIRED"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+            .andExpect(jsonPath("$.items[0].reservationStatus").value("EXPIRED"))
+            .andExpect(jsonPath("$.items[0].paymentStatus").value("NOT_DUE")).andExpect(jsonPath("$.items[0].remainingAmount").value(0));
+    }
+
+    @Test
+    void historyServiceRequestsPersistAndCancellationPreservesHistory() throws Exception {
+        long[] fixture=stayFixture("Service History",1);
+        registerAndVerify("history-service@example.test");registerAndVerify("history-service-other@example.test");
+        String owner=loginBearer("history-service@example.test"),other=loginBearer("history-service-other@example.test");
+        String request="{\"amenityId\":\"pool\",\"branchId\":"+fixture[0]+",\"date\":\""+LocalDate.now().plusDays(5)+"\",\"time\":\"15:00\",\"guests\":3,\"note\":\"Family visit\"}";
+        var created=mvc.perform(post("/api/v1/amenity-bookings").header("Authorization",owner).contentType("application/json").content(request))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING"))
+            .andExpect(jsonPath("$.paymentStatus").value("NOT_REQUESTED")).andExpect(jsonPath("$.paidAmount").doesNotExist()).andReturn();
+        String id=json.readTree(created.getResponse().getContentAsString()).path("id").asText();
+        mvc.perform(post("/api/v1/amenity-bookings").header("Authorization",owner).contentType("application/json").content(request)).andExpect(status().isConflict());
+        mvc.perform(get("/api/v1/amenity-bookings/mine").header("Authorization",owner))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].id").value(id));
+        mvc.perform(get("/api/v1/amenity-bookings/mine").header("Authorization",other)).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(post("/api/v1/amenity-bookings/"+id+"/cancel").header("Authorization",other)).andExpect(status().isBadRequest());
+        for(int retry=0;retry<2;retry++) mvc.perform(post("/api/v1/amenity-bookings/"+id+"/cancel").header("Authorization",owner))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        mvc.perform(get("/api/v1/amenity-bookings/mine").header("Authorization",owner).param("status","CANCELLED"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].id").value(id));
+        mvc.perform(post("/api/v1/amenity-bookings").header("Authorization",owner).contentType("application/json").content(request)).andExpect(status().isCreated());
+        mvc.perform(get("/api/v1/amenity-bookings/mine").header("Authorization",owner).param("size","1"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2)).andExpect(jsonPath("$.items.length()").value(1));
+    }
+
+    @Test
+    void historyServiceInputAndIdentityAreValidated() throws Exception {
+        long[] fixture=stayFixture("Service Validation",1);
+        registerAndVerify("history-validation@example.test");String token=loginBearer("history-validation@example.test");
+        String valid="{\"amenityId\":\"restaurant\",\"branchId\":"+fixture[0]+",\"date\":\""+LocalDate.now().plusDays(5)+"\",\"time\":\"15:00\",\"guests\":2}";
+        mvc.perform(post("/api/v1/amenity-bookings").contentType("application/json").content(valid)).andExpect(status().isForbidden());
+        for(String invalid:List.of(valid.replace("restaurant","unknown"),valid.replace("\"guests\":2","\"guests\":0"),
+                valid.replace(LocalDate.now().plusDays(5).toString(),LocalDate.now().minusDays(1).toString()),
+                valid.replace("\"branchId\":"+fixture[0],"\"branchId\":999999999"))) {
+            mvc.perform(post("/api/v1/amenity-bookings").header("Authorization",token).contentType("application/json").content(invalid)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/api/v1/amenity-bookings/mine").header("Authorization",token)).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get("/api/v1/amenity-bookings/options").header("Authorization",token)).andExpect(status().isOk());
+    }
+
+
+    private UUID registerRoleRequest(String email, String role, Long branch) throws Exception {
+        var body=json.createObjectNode().put("hoTen","Role applicant").put("email",email)
+            .put("soDienThoai","0901234567").put("matKhau","SampleOnly123")
+            .put("nhapLaiMatKhau","SampleOnly123").put("role",role).put("reason","Bộ phận khách sạn, đề nghị cấp quyền");
+        if (branch!=null) body.put("branchId",branch);
+        mvc.perform(post("/api/v1/auth/register").contentType("application/json").content(body.toString()))
+            .andExpect(status().isCreated());
+        return accounts.findByEmail(email).orElseThrow().getId();
+    }
+    private void verifyRoleRequest(UUID id) throws Exception {
+        String token=jdbc.queryForObject("SELECT token FROM hotel.verification_token WHERE account_id=? AND loai_token='VERIFY_EMAIL'",String.class,id);
+        mvc.perform(get("/api/v1/auth/verify").param("token",token)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("chờ Admin")));
+    }
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder roleLogin(String email, String role) {
+        return post("/api/v1/auth/login").contentType("application/json").content(
+            "{\"email\":\""+email+"\",\"matKhau\":\"SampleOnly123\",\"role\":\""+role+"\"}");
+    }
+    @Test
+    void roleRegistrationApprovesRealStaffAndAdminAfterVerification() throws Exception {
+        long branch=stayFixture("role-approval",0)[0];
+        String admin=bearer(account("role-reviewer@example.test","ROLE_ADMIN","DA_KICH_HOAT"));
+        for (String role:List.of("RECEPTIONIST","MANAGER","HOUSEKEEPING","ADMIN")) {
+            String email="role-approved-"+role.toLowerCase()+"@example.test";
+            UUID id=registerRoleRequest(email,role,"ADMIN".equals(role)?null:branch);
+            assertEquals("ROLE_APPLICANT",accounts.findById(id).orElseThrow().getVaiTro());
+            mvc.perform(post("/api/v1/admin/role-requests/"+id+"/review").header("Authorization",admin)
+                .contentType("application/json").content("{\"approve\":true}")).andExpect(status().isBadRequest());
+            verifyRoleRequest(id);
+            assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.account_user_links WHERE account_id=?",Integer.class,id));
+            mvc.perform(roleLogin(email,role)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("REGISTRATION_PENDING")).andExpect(jsonPath("$.data.token").doesNotExist());
+            // An applicant cannot use an independently issued JWT to bypass pending approval.
+            mvc.perform(get("/api/v1/accounts/me").header("Authorization",bearer(accounts.findById(id).orElseThrow())))
+                .andExpect(status().isForbidden());
+            mvc.perform(post("/api/v1/admin/role-requests/"+id+"/review").header("Authorization",admin)
+                .contentType("application/json").content("{\"approve\":true,\"note\":\"Đã kiểm tra công tác\"}"))
+                .andExpect(status().isOk());
+            mvc.perform(post("/api/v1/admin/role-requests/"+id+"/review").header("Authorization",admin)
+                .contentType("application/json").content("{\"approve\":true}")).andExpect(status().isConflict());
+            var response=mvc.perform(roleLogin(email,role)).andExpect(status().isOk()).andReturn();
+            String token="Bearer "+json.readTree(response.getResponse().getContentAsString()).path("data").path("token").asText();
+            var profile=mvc.perform(get("/api/v1/accounts/me").header("Authorization",token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.hotelRole").value(role));
+            if (!"ADMIN".equals(role)) profile.andExpect(jsonPath("$.data.branchId").value(branch));
+            mvc.perform(get("/api/v1/admin/role-requests").header("Authorization",token))
+                .andExpect("ADMIN".equals(role)?status().isOk():status().isForbidden());
+            mvc.perform(get("/api/v1/admin/accounts").header("Authorization",admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[?(@.email == \'"+email+"\')].hotelRole").value(org.hamcrest.Matchers.hasItem(role)));
+            mvc.perform(roleLogin(email,"GUEST")).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("LOGIN_ROLE_MISMATCH"));
+            assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.account_audit_logs WHERE target_account_id=? AND action='ROLE_REGISTRATION_APPROVED'",Integer.class,id));
+        }
+    }
+    @Test
+    void roleRegistrationGuestChoiceAndWrongRoleDoNotIssueTokens() throws Exception {
+        registerAndVerify("role-guest@example.test");
+        mvc.perform(roleLogin("role-guest@example.test","GUEST")).andExpect(status().isOk());
+        mvc.perform(roleLogin("role-guest@example.test","ADMIN")).andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("LOGIN_ROLE_MISMATCH")).andExpect(jsonPath("$.data.token").doesNotExist());
+        mvc.perform(roleLogin("role-guest@example.test","ROOT")).andExpect(status().isBadRequest());
+        // Wrong credentials must be rejected before reporting a role mismatch.
+        mvc.perform(post("/api/v1/auth/login").contentType("application/json")
+            .content("{\"email\":\"role-guest@example.test\",\"matKhau\":\"WrongOnly123\",\"role\":\"ADMIN\"}"))
+            .andExpect(status().isBadRequest());
+        assertEquals(1,accounts.findByEmail("role-guest@example.test").orElseThrow().getSoLanDangNhapSai());
+    }
+    @Test
+    void roleRegistrationRejectsAndRestrictsReview() throws Exception {
+        long branch=stayFixture("role-reject",0)[0];
+        UUID id=registerRoleRequest("role-rejected@example.test","RECEPTIONIST",branch);
+        verifyRoleRequest(id);
+        registerAndVerify("role-review-guest@example.test");
+        String guest=loginBearer("role-review-guest@example.test");
+        mvc.perform(get("/api/v1/admin/role-requests").header("Authorization",guest)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/admin/role-requests/"+id+"/review").header("Authorization",guest)
+            .contentType("application/json").content("{\"approve\":true}")).andExpect(status().isForbidden());
+        String admin=bearer(account("role-reject-admin@example.test","ROLE_ADMIN","DA_KICH_HOAT"));
+        mvc.perform(post("/api/v1/admin/role-requests/"+id+"/review").header("Authorization",admin)
+            .contentType("application/json").content("{\"approve\":false}")).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/admin/role-requests/"+id+"/review").header("Authorization",admin)
+            .contentType("application/json").content("{\"approve\":false,\"note\":\"Thông tin công tác chưa hợp lệ\"}"))
+            .andExpect(status().isOk());
+        mvc.perform(roleLogin("role-rejected@example.test","RECEPTIONIST")).andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("REGISTRATION_REJECTED"));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.account_user_links WHERE account_id=?",Integer.class,id));
+    }
+    @Test
+    void roleRegistrationValidatesBranchAndRollsBackConflictingHotelIdentity() throws Exception {
+        long branch=stayFixture("role-branch",0)[0];
+        String base="{\"hoTen\":\"A\",\"email\":\"role-invalid@example.test\",\"soDienThoai\":\"0901234567\",\"matKhau\":\"SampleOnly123\",\"nhapLaiMatKhau\":\"SampleOnly123\",";
+        for (String fields:List.of("\"role\":\"ADMIN\"","\"role\":\"RECEPTIONIST\",\"reason\":\"work\"",
+            "\"role\":\"ADMIN\",\"branchId\":"+branch+",\"reason\":\"work\"","\"role\":\"ROOT\",\"reason\":\"work\"")) {
+            mvc.perform(post("/api/v1/auth/register").contentType("application/json").content(base+fields+"}"))
+                .andExpect(status().isBadRequest());
+        }
+        assertFalse(accounts.existsByEmail("role-invalid@example.test"));
+        UUID id=registerRoleRequest("role-conflict@example.test","MANAGER",branch);verifyRoleRequest(id);
+        fixtureUser("role-conflict@example.test","!",role("MANAGER"),branch);
+        String admin=bearer(account("role-conflict-admin@example.test","ROLE_ADMIN","DA_KICH_HOAT"));
+        mvc.perform(post("/api/v1/admin/role-requests/"+id+"/review").header("Authorization",admin)
+            .contentType("application/json").content("{\"approve\":true}")).andExpect(status().isConflict());
+        assertEquals("PENDING",jdbc.queryForObject("SELECT status FROM hotel.role_registration_requests WHERE account_id=?",String.class,id));
+        assertEquals("ROLE_APPLICANT",accounts.findById(id).orElseThrow().getVaiTro());
+    }
+
 }

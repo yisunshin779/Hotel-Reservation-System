@@ -10,7 +10,7 @@ const VALUES = [
 const STEPS = [
   { title: 'Chọn điểm đến', text: 'Khám phá các chi nhánh tại Hà Nội, Đà Nẵng và TP.HCM.', to: '/branches', action: 'Xem chi nhánh' },
   { title: 'Tìm phòng phù hợp', text: 'Chọn ngày ở, số khách và hạng phòng theo nhu cầu.', to: '/search', action: 'Tìm phòng' },
-  { title: 'Quản lý chuyến đi', text: 'Theo dõi đơn đặt phòng và các thông tin cần thiết trong tài khoản.', to: '/login', action: 'Đến tài khoản' },
+  { title: 'Quản lý chuyến đi', text: 'Theo dõi đơn đặt phòng và các thông tin cần thiết trong tài khoản.', to: '/profile', action: 'Đến tài khoản' },
 ]
 
 export default function AboutExperiencePage() {
@@ -54,7 +54,7 @@ export default function AboutExperiencePage() {
         <div className="about-steps">
           {STEPS.map((step, index) => <article className="about-step" key={step.title}>
             <b>0{index + 1}</b><div><h3>{step.title}</h3><p>{step.text}</p></div>
-            <Link to={step.to}>{step.action} →</Link>
+            <Link className="btn nav-cta" to={step.to}>{step.action}</Link>
           </article>)}
         </div>
       </section>

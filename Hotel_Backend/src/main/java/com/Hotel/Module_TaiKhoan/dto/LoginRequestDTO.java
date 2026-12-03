@@ -12,6 +12,11 @@ public class LoginRequestDTO {
     @NotBlank(message = "Mật khẩu không được để trống")
     private String matKhau;
 
+    @jakarta.validation.constraints.Pattern(regexp="GUEST|RECEPTIONIST|MANAGER|ADMIN|HOUSEKEEPING", message="Vai trò không hợp lệ")
+    private String role;
+    public String getRole() { return role; }
+    public void setRole(String role) { this.role=role; }
+
     // Getters và Setters
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }

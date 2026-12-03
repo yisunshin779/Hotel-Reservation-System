@@ -30,12 +30,12 @@ Backend và frontend đều cần bản tích hợp này vì search DTO và prof
 
 ## Còn thiếu hoặc chưa nối
 
-- Chưa có API danh sách đơn của tôi/danh sách đơn lễ tân: hiện tra cứu bằng mã, không dựng lịch sử giả.
+- Đã có lịch sử đơn của khách qua GET /api/v1/bookings/mine và lịch dịch vụ qua GET /api/v1/amenity-bookings/mine; có phân trang, bộ lọc và chỉ trả dữ liệu chủ tài khoản. Danh sách đơn lễ tân chưa nối.
 - Chưa có API thông báo trong ứng dụng. Worker mới gửi email; chuông mock được ẩn khi dùng backend.
 - Đổi phòng: có API nhưng chưa có danh sách phòng đang gán cho đơn để chọn phòng cũ.
 - Hoàn tiền và điều chỉnh hóa đơn: có API; chưa có màn hình chọn giao dịch gốc/kiểm tra hoàn tiền. Trả phòng có dư tiền sẽ yêu cầu xử lý hoàn tiền trước.
 - Chưa nối Google Sign-In/link tài khoản Google (cần cấu hình client và widget).
-- Catalog phòng và chi nhánh giới thiệu vẫn là dữ liệu mẫu. Sơ đồ phòng, quản lý giá/khuyến mãi, đánh giá và đặt dịch vụ chỉ có luồng demo, tạm chặn trong chế độ backend để tránh báo thành công giả. Chi tiết phòng chuyển CTA tới tìm phòng thật.
+- Catalog phòng và chi nhánh giới thiệu vẫn là dữ liệu mẫu. Sơ đồ phòng, quản lý giá/khuyến mãi và đánh giá chỉ có luồng demo, tạm chặn trong chế độ backend để tránh báo thành công giả. Đặt lịch dịch vụ ở chế độ backend đã lưu theo tài khoản trong V14; hỗ trợ chọn chi nhánh, xem lịch sử và hủy yêu cầu đang chờ xác nhận. Lịch cũ trong trình duyệt hiển thị riêng, không tự nhận là lịch của khách sạn. Dịch vụ chưa có luồng thu tiền/đối soát, trạng thái thanh toán là NOT_REQUESTED. Chi tiết phòng chuyển CTA tới tìm phòng thật.
 - Không dùng các ID mock như hn/dn/hcm hay 1/2/3 để tạo đơn backend.
 
 ## Kiểm tra

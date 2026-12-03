@@ -26,6 +26,20 @@ public class RegistrationRequestDTO {
     @NotBlank(message = "Vui lòng nhập lại mật khẩu")
     private String nhapLaiMatKhau;
 
+    @jakarta.validation.constraints.NotNull
+    @Pattern(regexp="GUEST|RECEPTIONIST|MANAGER|ADMIN|HOUSEKEEPING", message="Vai trò không hợp lệ")
+    private String role = "GUEST";
+    @jakarta.validation.constraints.Positive
+    private Long branchId;
+    @Size(max=500)
+    private String reason;
+    public String getRole() { return role; }
+    public void setRole(String role) { this.role=role; }
+    public Long getBranchId() { return branchId; }
+    public void setBranchId(Long branchId) { this.branchId=branchId; }
+    public String getReason() { return reason; }
+    public void setReason(String reason) { this.reason=reason; }
+
     // Getters và Setters
     public String getHoTen() { return hoTen; }
     public void setHoTen(String hoTen) { this.hoTen = hoTen; }

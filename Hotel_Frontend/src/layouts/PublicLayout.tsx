@@ -37,8 +37,7 @@ export default function PublicLayout() {
           <NavLink to="/search">Tìm phòng</NavLink>
           <Dropdown label="Chuyến đi của bạn">
             <Link to="/guide"><b>Hướng dẫn & trợ giúp</b><small>Đặt phòng, thanh toán, lưu trú</small></Link>
-            <Link to="/my-bookings"><b>Đơn của tôi</b><small>Xem trạng thái và quản lý đơn</small></Link>
-            <Link to="/my-amenities"><b>Lịch dịch vụ của tôi</b><small>Xem yêu cầu đặt lịch</small></Link>
+            <Link to="/my-bookings"><b>Đơn của tôi</b><small>Quản lý đặt phòng và lịch dịch vụ</small></Link>
             <Link to="/branches"><b>Liên hệ chi nhánh</b><small>Địa chỉ và số điện thoại</small></Link>
           </Dropdown>
         </nav>
@@ -58,7 +57,6 @@ export default function PublicLayout() {
             <div className="dd-sep" />
             <Link to="/profile">Hồ sơ cá nhân</Link>
             {user.role === 'guest' && <Link to="/my-bookings">Đơn của tôi</Link>}
-            {user.role === 'guest' && <Link to="/my-amenities">Lịch dịch vụ</Link>}
             {staff && <Link to="/dashboard">Trang quản lý</Link>}
             <div className="dd-sep" />
             <button type="button" onClick={() => { logout(); navigate('/') }}>Đăng xuất</button>

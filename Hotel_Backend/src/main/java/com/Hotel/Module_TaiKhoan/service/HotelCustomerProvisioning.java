@@ -18,6 +18,7 @@ public class HotelCustomerProvisioning {
     public enum Result {
         /** Canonical booking is off, or the account is not a guest account. */
         NOT_REQUIRED,
+        APPROVAL_PENDING,
         CREATED,
         ALREADY_LINKED,
         /** Verified, but booking needs an explicit link to an existing hotel.users row. */
@@ -27,7 +28,7 @@ public class HotelCustomerProvisioning {
             return switch (this) {
                 case CREATED, ALREADY_LINKED -> "READY";
                 case PENDING_REVIEW -> "PENDING_REVIEW";
-                case NOT_REQUIRED -> "NOT_REQUIRED";
+                case NOT_REQUIRED, APPROVAL_PENDING -> "NOT_REQUIRED";
             };
         }
     }

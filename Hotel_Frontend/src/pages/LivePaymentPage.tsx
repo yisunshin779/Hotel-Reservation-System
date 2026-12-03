@@ -1,72 +1,83 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LiveApi } from '../api/backend'
-import type { PaymentSummary } from '../api/backend'
 import { useAuth } from '../store/auth'
 import { vnd } from '../lib'
+import { transferReference } from '../lib/vietqr'
+import BankTransferCard from '../components/BankTransferCard'
+import './PaymentPage.css'
 
-const STATUS: Record<string, string> = { PENDING_PAYMENT: 'Chờ thanh toán', CONFIRMED: 'Đã xác nhận', CANCELLED: 'Đã hủy', EXPIRED: 'Hết hạn', CHECKED_IN: 'Đã nhận phòng', CHECKED_OUT: 'Đã trả phòng', NO_SHOW: 'Không đến' }
-export function BookingLookup() {
-  const [code, setCode] = useState('')
-  const navigate = useNavigate()
-  return <form className="card narrow" onSubmit={e => { e.preventDefault(); if (code.trim()) navigate('/pay/' + encodeURIComponent(code.trim())) }}>
-    <h1>Tra cứu đơn đặt phòng</h1><p>Nhập mã nhận được sau khi giữ phòng để xem trạng thái và thanh toán.</p>
-    <label>Mã đơn<input required value={code} onChange={e => setCode(e.target.value)} /></label>
-    <button className="btn primary" disabled={!code.trim()}>Tra cứu</button>
-  </form>
+const TRANSFER_ACCOUNT = {
+  bankBin: import.meta.env.VITE_TRANSFER_BANK_BIN?.trim() ?? '',
+  bankName: import.meta.env.VITE_TRANSFER_BANK_NAME?.trim() ?? '',
+  accountNumber: import.meta.env.VITE_TRANSFER_ACCOUNT_NUMBER?.trim() ?? '',
+  accountName: import.meta.env.VITE_TRANSFER_ACCOUNT_NAME?.trim() ?? '',
 }
+const STATUS: Record<string, string> = { PENDING_PAYMENT: 'Chờ thanh toán', CONFIRMED: 'Đã xác nhận', CANCELLED: 'Đã hủy', EXPIRED: 'Hết hạn', CHECKED_IN: 'Đã nhận phòng', CHECKED_OUT: 'Đã trả phòng', NO_SHOW: 'Không đến' }
 export default function LivePaymentPage() {
   const { id = '' } = useParams()
+  return <PaymentDetails key={id} id={id} />
+}
+
+function PaymentDetails({ id }: { id: string }) {
   const user = useAuth(s => s.user)
   const client = useQueryClient()
   const key = ['live-payment', user?.id, id]
   const q = useQuery({ queryKey: key, queryFn: () => LiveApi.payment(id), refetchInterval: 10000 })
-  const [method, setMethod] = useState<'QR' | 'CASH'>('CASH')
+  const [method, setMethod] = useState<'TRANSFER' | 'CASH'>('TRANSFER')
   const [plan, setPlan] = useState<'FULL' | 'DEPOSIT'>('FULL')
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [])
   const update = useMutation({
-    mutationFn: (action: 'select' | 'confirm' | 'cancel') => {
-      if (action === 'cancel') return LiveApi.cancelHold(id)
-      if (action === 'confirm') {
-        if (!q.data?.intent) throw new Error('Chưa có yêu cầu thanh toán.')
-        return LiveApi.confirmQr(id, q.data.intent.id)
-      }
-      return LiveApi.selectPayment(id, method, plan)
-    },
-    onSuccess: (data: PaymentSummary) => client.setQueryData(key, data),
+    mutationFn: (action: 'cash' | 'cancel') => action === 'cancel'
+      ? LiveApi.cancelHold(id)
+      : LiveApi.selectPayment(id, 'CASH', plan),
+    onSuccess: data => client.setQueryData(key, data),
     onError: () => client.invalidateQueries({ queryKey: key }),
   })
-  if (q.isLoading) return <p>Đang tải đơn...</p>
-  if (q.error) return <div className="card"><p className="err">{q.error.message}</p><button className="btn" onClick={() => q.refetch()}>Thử lại</button><Link className="btn" to="/my-bookings">Tra cứu mã khác</Link></div>
+  if (q.isLoading) return <p role="status">Đang tải thông tin thanh toán...</p>
+  if (q.error) return <div className="card"><p className="err" role="alert">{q.error.message}</p><button className="btn" onClick={() => q.refetch()}>Thử lại</button><Link className="btn" to="/my-bookings">Tra cứu mã khác</Link></div>
   const r = q.data
   if (!r) return null
   const serverNow = Date.parse(r.serverTime) + Math.max(0, now - q.dataUpdatedAt)
   const left = r.holdExpiresAt ? Math.max(0, Math.ceil((Date.parse(r.holdExpiresAt) - serverNow) / 1000)) : 0
-  const payable = r.reservationStatus === 'PENDING_PAYMENT' && !r.expired && left > 0
-  return <div className="card narrow">
-    <h1>Đơn đặt phòng</h1><p>Mã đơn: <b style={{ overflowWrap: 'anywhere' }}>{r.code}</b></p>
-    <p>Trạng thái: <b>{r.expired ? 'Hết hạn giữ phòng' : STATUS[r.reservationStatus] ?? r.reservationStatus}</b></p>
-    {payable && <p>Thời gian giữ phòng: {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</p>}
-    <p>Tổng tiền: <b>{vnd(r.totalAmount)}</b></p><p>Đã trả: {vnd(r.paidAmount)}</p><p>Còn phải trả: {vnd(r.remainingAmount)}</p>
-    {payable && <>
-      <label>Phương thức<select value={method} onChange={e => setMethod(e.target.value as 'QR' | 'CASH')}>
-        <option value="CASH">Tiền mặt tại khách sạn</option><option value="QR">QR mô phỏng (không chuyển tiền thật)</option>
-      </select></label>
-      <label>Mức thanh toán<select value={plan} onChange={e => setPlan(e.target.value as 'FULL' | 'DEPOSIT')}>
-        <option value="FULL">Toàn bộ · {vnd(r.totalAmount)}</option><option value="DEPOSIT">Đặt cọc 30% · {vnd(r.depositAmount)}</option>
-      </select></label>
-      <button className="btn primary" disabled={update.isPending || q.isFetching} onClick={() => update.mutate('select')}>Xác nhận lựa chọn</button>
-      {r.intent?.method === 'QR' && r.intent.state === 'ACTIVE' && <div className="card">
-        <p>QR mô phỏng · {vnd(r.intent.amount)}. Thao tác này chỉ xác nhận giao dịch thử nghiệm.</p>
-        <button className="btn" disabled={update.isPending || q.isFetching} onClick={() => update.mutate('confirm')}>Xác nhận thanh toán mô phỏng</button>
-      </div>}
-    </>}
-    {r.reservationStatus === 'PENDING_PAYMENT' && r.paidAmount === 0 &&
-      <p><button className="btn" disabled={update.isPending} onClick={() => { if (confirm('Hủy đơn giữ phòng này?')) update.mutate('cancel') }}>Hủy giữ phòng</button></p>}
-    {r.intent?.method === 'CASH' && r.paidAmount === 0 && r.reservationStatus === 'CONFIRMED' && <p>Đơn đã xác nhận. Bạn sẽ thanh toán tiền mặt tại khách sạn.</p>}
-    {update.error && <p className="err" role="alert">{update.error.message}</p>}
-    <p><Link to="/my-bookings">Tra cứu đơn khác</Link> · <Link to="/search">Tìm phòng</Link></p>
+  const expired = r.expired || (r.reservationStatus === 'PENDING_PAYMENT' && left === 0)
+  const payable = r.reservationStatus === 'PENDING_PAYMENT' && !expired && left > 0
+  const amount = plan === 'DEPOSIT' ? r.depositAmount : r.totalAmount
+  const status = expired ? 'Hết hạn giữ phòng' : STATUS[r.reservationStatus] ?? r.reservationStatus
+  const reference = Number.isSafeInteger(r.reservationId) && r.reservationId > 0 ? transferReference(r.reservationId) : ''
+  return <div className="payment-page">
+    <nav className="crumbs" aria-label="Đường dẫn"><Link to="/">Trang chủ</Link><span aria-hidden="true"> / </span><Link to="/my-bookings">Đặt phòng</Link><span aria-hidden="true"> / </span><span>Thanh toán</span></nav>
+    <header className="payment-page-heading"><div><span className="payment-eyebrow">HOÀN TẤT KỲ NGHỈ CỦA BẠN</span><h1>Thanh toán đặt phòng</h1><p>Thông tin rõ ràng, thao tác dễ dàng.</p></div><span className="payment-status">{status}</span></header>
+    <div className="payment-workspace"><div className="payment-main">
+      {payable ? <>
+        <section className="card payment-choice"><h2>Chọn phương thức thanh toán</h2>
+          <fieldset className="payment-methods"><legend className="payment-sr-only">Phương thức thanh toán</legend>
+            <label className={method === 'TRANSFER' ? 'selected' : ''}><input type="radio" name="payment-method" value="TRANSFER" checked={method === 'TRANSFER'} onChange={() => { setMethod('TRANSFER'); update.reset() }} /><span><b>Chuyển khoản QR</b><small>Quét mã bằng ứng dụng ngân hàng</small></span><span className="payment-method-mark" aria-hidden="true">QR</span></label>
+            <label className={method === 'CASH' ? 'selected' : ''}><input type="radio" name="payment-method" value="CASH" checked={method === 'CASH'} onChange={() => { setMethod('CASH'); update.reset() }} /><span><b>Tiền mặt tại khách sạn</b><small>Thanh toán với nhân viên lễ tân</small></span></label>
+          </fieldset>
+          <label className="payment-plan">Mức thanh toán<select value={plan} onChange={e => setPlan(e.target.value as 'FULL' | 'DEPOSIT')}>
+            <option value="FULL">Thanh toán toàn bộ · {vnd(r.totalAmount)}</option><option value="DEPOSIT">Đặt cọc 30% · {vnd(r.depositAmount)}</option>
+          </select></label>
+        </section>
+        {method === 'TRANSFER' ? <BankTransferCard account={TRANSFER_ACCOUNT} amount={amount} reference={reference} orderCode={r.code} secondsLeft={left} /> : <section className="card payment-cash"><h2>Hẹn gặp bạn tại Sứ Hotel</h2><p>Xác nhận đặt phòng và thanh toán {vnd(amount)} bằng tiền mặt tại khách sạn. Thao tác này chưa ghi nhận đã thu tiền.</p><button className="btn primary" disabled={update.isPending || q.isFetching} onClick={() => update.mutate('cash')}>{update.isPending ? 'Đang xác nhận...' : 'Xác nhận trả tiền tại khách sạn'}</button></section>}
+      </> : <section className="card payment-result"><div className="payment-result-symbol" aria-hidden="true">{r.paidAmount > 0 ? '✓' : 'i'}</div><h2>{status}</h2>
+        {expired && <><p>Thời gian giữ phòng đã kết thúc. Không chuyển khoản theo mã QR cũ. Nếu đã chuyển tiền, giữ biên lai và liên hệ khách sạn để đối soát.</p><Link className="btn primary" to="/search">Tìm phòng lại</Link></>}
+        {r.intent?.method === 'CASH' && r.paidAmount === 0 && r.reservationStatus === 'CONFIRMED' && <p>Đơn đã được xác nhận. Bạn sẽ thanh toán tiền mặt tại khách sạn.</p>}
+        {r.paidAmount > 0 && <p>Hệ thống đã ghi nhận {vnd(r.paidAmount)} cho đơn đặt phòng này.</p>}
+        {!expired && r.reservationStatus === 'CANCELLED' && <p>Đơn này đã được hủy. Vui lòng tìm phòng để tạo đơn mới.</p>}
+      </section>}
+      {update.error && <p className="err" role="alert">{update.error.message}</p>}
+    </div>
+    <aside className="card payment-summary" aria-labelledby="payment-summary-title"><span className="payment-eyebrow">THÔNG TIN ĐẶT PHÒNG</span><h2 id="payment-summary-title">Đơn của bạn</h2><div className="payment-order-code"><small>Mã đặt phòng</small><b>{r.code}</b></div>
+      {payable && <div className={`payment-countdown ${left < 120 ? 'urgent' : ''}`}><span>Thời gian giữ phòng còn</span><strong aria-label={`Còn ${Math.floor(left / 60)} phút ${left % 60} giây`}>{String(Math.floor(left / 60)).padStart(2, '0')}<span>:</span>{String(left % 60).padStart(2, '0')}</strong><small>Không chuyển khoản sau khi hết thời gian giữ phòng.</small></div>}
+      <dl className="payment-totals"><div><dt>Tổng tiền đặt phòng</dt><dd>{vnd(r.totalAmount)}</dd></div><div><dt>Đã thanh toán</dt><dd>{vnd(r.paidAmount)}</dd></div><div><dt>Còn phải trả</dt><dd>{vnd(r.remainingAmount)}</dd></div>
+        {payable && <div className="payment-total-due"><dt>{plan === 'DEPOSIT' ? 'Đặt cọc lần này' : 'Thanh toán lần này'}</dt><dd>{vnd(amount)}</dd></div>}
+      </dl>
+      <button className="btn payment-refresh" disabled={q.isFetching || update.isPending} onClick={() => q.refetch()}>{q.isFetching ? 'Đang kiểm tra...' : 'Kiểm tra trạng thái thanh toán'}</button><p className="payment-refresh-note">Trạng thái cập nhật mỗi 10 giây. Kiểm tra trạng thái không tự xác nhận đã nhận tiền.</p>
+      {r.reservationStatus === 'PENDING_PAYMENT' && r.paidAmount === 0 && <button className="payment-cancel" disabled={update.isPending || q.isFetching} onClick={() => { if (confirm('Chỉ hủy nếu bạn chưa chuyển tiền. Xác nhận hủy giữ phòng?')) update.mutate('cancel') }}>Hủy giữ phòng</button>}
+      <Link className="payment-help" to="/branches">Liên hệ chi nhánh để được hỗ trợ</Link>
+    </aside></div>
   </div>
 }

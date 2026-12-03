@@ -1,3 +1,4 @@
+import { BACKEND_ENABLED } from '../api/backend'
 import { Link, useParams } from 'react-router-dom'
 import PageHead from '../components/PageHead'
 import { AmenityApi } from '../api/amenities'
@@ -18,7 +19,7 @@ export default function AmenityDetailPage() {
         <Link className="btn primary" to={user?.role === 'guest' ? `/amenities/${id}/book` : '/login'} state={user ? undefined : { from: `/amenities/${id}/book` }}>
           {user?.role === 'guest' ? 'Gửi yêu cầu đặt lịch' : 'Đăng nhập để đặt lịch'}
         </Link>
-        <p className="amenity-note">Yêu cầu đặt lịch hiện chỉ lưu trong trình duyệt và chưa được khách sạn xác nhận.</p>
+        <p className="amenity-note">{BACKEND_ENABLED ? 'Yêu cầu đặt lịch được lưu trong tài khoản và chờ chi nhánh xác nhận. Chưa phát sinh thanh toán khi gửi yêu cầu.' : 'Yêu cầu đặt lịch hiện chỉ lưu trong trình duyệt và chưa được khách sạn xác nhận.'}</p>
       </div>
     </div>
   </div>

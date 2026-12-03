@@ -15,6 +15,8 @@ export interface User {
 }
 
 export interface ManagedAccount {
+  hotelRole?: string | null
+  branchId?: number | null
   id: string
   hoTen: string
   email: string

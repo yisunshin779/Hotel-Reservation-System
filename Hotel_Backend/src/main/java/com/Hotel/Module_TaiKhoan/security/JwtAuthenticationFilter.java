@@ -35,6 +35,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (session != null) {
                 accounts.findById(session.accountId())
                         .filter(account -> "DA_KICH_HOAT".equals(account.getTrangThai()))
+                        .filter(account -> !"ROLE_APPLICANT".equals(account.getVaiTro()))
                         .filter(account -> session.matches(account.getTokenVersion()))
                         .ifPresent(account -> authenticate(account.getEmail(), account.getVaiTro(), session));
             }

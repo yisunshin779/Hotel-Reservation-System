@@ -1,0 +1,15 @@
+.auth-role-choice { border: 0; padding: 0; margin: 0 0 8px; min-width: 0; }
+.auth-role-choice legend { font-weight: 600; margin-bottom: 10px; }
+.auth-role-choice > div { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+.auth-form .auth-role-choice label { display: flex; align-items: flex-start; gap: 8px; border: 1px solid #806a4d; border-radius: 10px; padding: 10px; cursor: pointer; margin: 0; background: #241f18; }
+.auth-form .auth-role-choice label.selected { border-color: #e7aa61; background: #50361e; box-shadow: 0 0 0 1px #e7aa61; }
+.auth-form .auth-role-choice label:focus-within { outline: 2px solid #e7aa61; outline-offset: 2px; }
+.auth-form .auth-role-choice input { width: 16px; height: 16px; min-height: 0; margin: 3px 0 0; padding: 0; accent-color: #be7e39; flex-shrink: 0; }
+.auth-role-choice b { display: block; font-size: 14px; color: #fff4e3; }
+.auth-role-choice small { display: block; font-size: 11px; line-height: 1.4; color: #d2c3ad; margin-top: 3px; }
+.auth-role-note { background: #332719; border-left: 3px solid #d39950; padding: 10px 12px; font-size: 13px; color: #e9d3b5; line-height: 1.5; }
+.role-request-list { display: grid; gap: 12px; margin: 16px 0 28px; }
+.role-request-list article { padding: 18px; border: 1px solid #806a4d; border-radius: 12px; min-width: 0; overflow-wrap: anywhere; }
+.role-request-list .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.role-request-list textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; }
+@media (max-width: 380px) { .auth-role-choice > div { grid-template-columns: 1fr; } }

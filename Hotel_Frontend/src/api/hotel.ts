@@ -2,6 +2,7 @@ import type { User, Role, Branch, RoomType, SearchParams, Availability, Reservat
 import { api } from './client'
 import { nightsBetween, today } from '../lib'
 import { useAuth } from '../store/auth'
+import { backendRole } from '../components/RoleChoice'
 
 export const USE_MOCK = true // Dữ liệu giả cho các module chưa có API phù hợp.
 export const USE_MOCK_AUTH = import.meta.env.VITE_USE_MOCK_AUTH !== 'false'
@@ -44,14 +45,15 @@ const mapBackendUser = (profile: { id: string; hoTen: string; email: string; soD
 }
 
 export const AuthApi = {
-  async login(email: string, password: string): Promise<{ token: string; user: User }> {
+  async login(email: string, password: string, role?: Role): Promise<{ token: string; user: User }> {
     if (USE_MOCK_AUTH) {
       await wait(400)
       const found = loadUsers()[email.trim().toLowerCase()]
       if (!found || found.password !== password) throw new Error('Thông tin đăng nhập không đúng.')
+      if (role && role !== found.user.role) throw new Error('Tài khoản không có vai trò đã chọn.')
       return { token: 'mock-token', user: found.user }
     }
-    const response = await api.post('/v1/auth/login', { email, matKhau: password })
+    const response = await api.post('/v1/auth/login', { email: email.trim().toLowerCase(), matKhau: password, role: role ? backendRole(role) : undefined })
     const auth = response.data.data as { token: string }
     const profile = await api.get('/v1/accounts/me', {
       headers: { Authorization: `Bearer ${auth.token}` },
@@ -59,8 +61,9 @@ export const AuthApi = {
     return { token: auth.token, user: mapBackendUser(profile.data.data) }
   },
 
-  async register(b: { fullName: string; email: string; phone: string; password: string }): Promise<{ token?: string; user?: User; requiresVerification?: boolean; message?: string }> {
+  async register(b: { fullName: string; email: string; phone: string; password: string; role?: Role; branchId?: number; reason?: string }): Promise<{ token?: string; user?: User; requiresVerification?: boolean; message?: string }> {
     if (USE_MOCK_AUTH) {
+      if (b.role && b.role !== 'guest') throw new Error('Đăng ký vai trò nội bộ cần backend thật để Admin xét duyệt.')
       await wait(500)
       const email = b.email.trim().toLowerCase()
       if (loadUsers()[email]) throw new Error('Email này đã được đăng ký.')
@@ -74,6 +77,7 @@ export const AuthApi = {
       soDienThoai: b.phone,
       matKhau: b.password,
       nhapLaiMatKhau: b.password,
+      role: backendRole(b.role ?? 'guest'), branchId: b.branchId, reason: b.reason,
     })
     return { requiresVerification: true, message: response.data.message }
   },
@@ -501,8 +505,11 @@ export const ProfileApi = {
     return mapBackendUser(response.data.data)
   },
 
-  async changePassword(email: string, current: string, next: string): Promise<void> {
-    if (!USE_MOCK_AUTH) throw new Error('Backend hiện hỗ trợ đổi mật khẩu qua liên kết gửi tới email.')
+  async changePassword(email: string, current: string, next: string, confirm = next): Promise<void> {
+    if (!USE_MOCK_AUTH) {
+      await api.put('/v1/accounts/me/password', { matKhauHienTai: current, matKhauMoi: next, nhapLaiMatKhauMoi: confirm })
+      return
+    }
     await wait(400)
     const found = loadUsers()[email]
     if (!found || found.password !== current) throw new Error('Mật khẩu hiện tại không đúng.')
@@ -689,4 +696,11 @@ export const ReviewApi = {
     if (USE_MOCK) return loadReviews().filter((r) => r.roomTypeName === name)
     return (await api.get('/reviews', { params: { roomType: name } })).data
   },
+}
+
+export type RoleRequest = { accountId: string; fullName: string; email: string; phone: string; requestedRole: string; branchId: number | null; branchName: string | null; reason: string; status: string; emailVerified: boolean; createdAt: string; reviewNote: string | null }
+export const RoleRequestsApi = {
+  async branches(): Promise<{ id: number; name: string; city: string }[]> { return (await api.get("/v1/auth/registration-options")).data.data },
+  async list(): Promise<RoleRequest[]> { return (await api.get("/v1/admin/role-requests")).data.data },
+  async review(id: string, approve: boolean, note: string): Promise<void> { await api.post("/v1/admin/role-requests/" + id + "/review", { approve, note }) },
 }

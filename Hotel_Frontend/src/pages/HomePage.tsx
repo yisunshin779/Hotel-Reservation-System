@@ -6,6 +6,7 @@ import BrandLogo from '../components/BrandLogo'
 const EXPLORE = [
   { to: '/branches', icon: 'building', title: 'Chi nhánh', text: 'Ba điểm đến tại Hà Nội, Đà Nẵng và TP.HCM, mỗi nơi một phong cách.', more: 'Xem các chi nhánh' },
   { to: '/rooms', icon: 'bed', title: 'Hạng phòng', text: 'Từ Standard gọn gàng đến Suite có phòng khách riêng.', more: 'Xem các hạng phòng' },
+  { to: '/amenities', icon: 'sparkles', title: 'Dịch vụ tiện ích', text: 'Đặt lịch bể bơi, nhà hàng, bar và các hoạt động trong kỳ nghỉ.', more: 'Khám phá dịch vụ' },
   { to: '/about', icon: 'info', title: 'Về Sứ Hotel', text: 'Câu chuyện, giá trị và nhận xét từ khách đã lưu trú.', more: 'Tìm hiểu thêm' },
 ]
 
@@ -20,7 +21,7 @@ export default function HomePage() {
           <p>Đặt phòng nhanh chóng, giá rõ ràng, xác nhận ngay.</p>
           <div className="hero-cta">
             <Link to="/search" className="btn primary big">Tìm phòng trống</Link>
-            <Link to="/branches" className="btn ghost-light big">Xem chi nhánh</Link>
+            <Link to="/amenities" className="btn ghost-light big"><Icon name="sparkles" size={19} />Khám phá dịch vụ</Link>
           </div>
         </div>
         <svg className="wave" viewBox="0 0 1200 80" preserveAspectRatio="none" aria-hidden="true">
@@ -36,7 +37,7 @@ export default function HomePage() {
               <div className="ico"><Icon name={e.icon} size={24} /></div>
               <h3>{e.title}</h3>
               <p>{e.text}</p>
-              <span className="more">{e.more} →</span>
+              <span className="more">{e.more}</span>
             </Link>
           ))}
         </div>

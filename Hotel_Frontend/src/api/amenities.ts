@@ -16,6 +16,7 @@ export type AmenityBooking = {
   time: string
   guests: number
   note: string
+  status?: 'PENDING' | 'CANCELLED'
   createdAt: string
 }
 
@@ -44,14 +45,14 @@ export const AmenityApi = {
     if (new Date(`${input.date}T${input.time}:00`).getTime() <= Date.now()) throw new Error('Vui lòng chọn thời gian trong tương lai.')
     if (!Number.isInteger(input.guests) || input.guests < 1 || input.guests > 20) throw new Error('Số khách phải từ 1 đến 20.')
     const list = read()
-    if (list.some((item) => item.userId === input.userId && item.amenityId === input.amenityId && item.date === input.date && item.time === input.time)) {
+    if (list.some((item) => item.status !== 'CANCELLED' && item.userId === input.userId && item.amenityId === input.amenityId && item.date === input.date && item.time === input.time)) {
       throw new Error('Bạn đã gửi yêu cầu cho khung giờ này.')
     }
-    const booking: AmenityBooking = { ...input, id: crypto.randomUUID(), createdAt: new Date().toISOString() }
+    const booking: AmenityBooking = { ...input, status: 'PENDING', id: crypto.randomUUID(), createdAt: new Date().toISOString() }
     localStorage.setItem(KEY, JSON.stringify([booking, ...list]))
     return booking
   },
   cancel(id: string, userId: string) {
-    localStorage.setItem(KEY, JSON.stringify(read().filter((item) => !(item.id === id && item.userId === userId))))
+    localStorage.setItem(KEY, JSON.stringify(read().map((item) => item.id === id && item.userId === userId ? { ...item, status: 'CANCELLED' as const } : item)))
   },
 }

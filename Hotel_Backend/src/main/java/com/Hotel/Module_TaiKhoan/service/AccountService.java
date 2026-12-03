@@ -90,7 +90,7 @@ public class AccountService {
     public List<AccountProfileResponseDTO> getAllAccounts() {
         return accountRepository.findAll()
                 .stream()
-                .map(AccountProfileResponseDTO::fromEntity)
+                .map(this::selfProfile)
                 .toList();
     }
 
@@ -107,6 +107,9 @@ public class AccountService {
 
         if (target.getId().equals(actorId)) {
             throw new IllegalStateException("Bạn không thể tự thay đổi vai trò của chính mình.");
+        }
+        if ("ROLE_APPLICANT".equals(target.getVaiTro())) {
+            throw new AccountConflictException("USE_REGISTRATION_REVIEW", "Vui lòng duyệt yêu cầu đăng ký vai trò ở mục yêu cầu cấp quyền.");
         }
         if (newRole.equals(target.getVaiTro())) {
             return AccountProfileResponseDTO.fromEntity(target);
@@ -202,7 +205,7 @@ public class AccountService {
         }
     }
 
-    private void lockAdminChanges() {
+    void lockAdminChanges() {
         jdbc.queryForList("SELECT pg_advisory_xact_lock(?)", ADMIN_CHANGE_LOCK);
     }
 
@@ -212,7 +215,7 @@ public class AccountService {
      * reset, lock or role change of the caller either commits first (and is seen here) or waits for this
      * transaction. Lock order on this path: advisory lock, caller row (share), target row (update).
      */
-    private UUID requireActingAdmin(JwtTokenProvider.Session actor) {
+    UUID requireActingAdmin(JwtTokenProvider.Session actor) {
         if (actor == null || actor.accountId() == null) {
             throw revoked();
         }

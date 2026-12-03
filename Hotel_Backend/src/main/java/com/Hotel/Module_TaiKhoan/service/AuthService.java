@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.Hotel.Module_TaiKhoan.dto.AuthResponseDTO;
+import com.Hotel.Module_TaiKhoan.dto.ChangePasswordRequestDTO;
+import com.Hotel.Module_TaiKhoan.exception.AccountAccessDeniedException;
 import com.Hotel.Module_TaiKhoan.dto.LoginRequestDTO;
 import com.Hotel.Module_TaiKhoan.dto.RegistrationRequestDTO;
 import com.Hotel.Module_TaiKhoan.dto.ResetPasswordRequestDTO;
@@ -37,6 +39,7 @@ public class AuthService {
     private final VerificationTokenRepository verificationTokenRepository;
     private final AccountEmailOutbox outbox;
     private final Clock clock;
+    private final RoleRegistrationService roles;
 
     /** OC-03.01: a reset token is valid for 30 minutes and can be used once. */
     public static final Duration RESET_TOKEN_TTL = Duration.ofMinutes(30);
@@ -49,7 +52,7 @@ public class AuthService {
                        VerificationTokenRepository verificationTokenRepository,
                        AccountEmailOutbox outbox,
                        HotelCustomerProvisioning customers,
-                       Clock clock) {
+                       Clock clock, RoleRegistrationService roles) {
         this.accountRepository = accountRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenProvider = jwtTokenProvider;
@@ -57,6 +60,7 @@ public class AuthService {
         this.outbox = outbox;
         this.customers = customers;
         this.clock = clock;
+        this.roles = roles;
     }
 
     // verification_token stores server-local timestamps; keep that convention with a testable clock.
@@ -65,12 +69,15 @@ public class AuthService {
     }
 
     private String issue(Account account) {
+        roles.requireApproved(account);
         return jwtTokenProvider.generateToken(account.getId(), account.getEmail(), account.getVaiTro(),
                 account.getTokenVersion());
     }
 
     @Transactional
     public void registerUser(RegistrationRequestDTO request) {
+        roles.validate(request);
+        request.setEmail(request.getEmail().trim().toLowerCase(Locale.ROOT));
         // 1. Kiểm tra tính đồng nhất của mật khẩu
         if (!request.getMatKhau().equals(request.getNhapLaiMatKhau())) {
             throw new IllegalArgumentException("Mật khẩu nhập lại không khớp.");
@@ -91,7 +98,7 @@ public class AuthService {
         newAccount.setMatKhau(passwordEncoder.encode(request.getMatKhau()));
 
         // 5. Cài đặt các giá trị hệ thống cho tài khoản mới
-        newAccount.setVaiTro("ROLE_USER");
+        newAccount.setVaiTro("GUEST".equals(request.getRole()) ? "ROLE_USER" : "ROLE_APPLICANT");
         newAccount.setTrangThai("CHO_XAC_THUC");
         newAccount.setAuthProvider("LOCAL");
 
@@ -109,6 +116,7 @@ public class AuthService {
 
         // Flush so the JDBC outbox row can reference the new account and token.
         verificationTokenRepository.saveAndFlush(verificationToken);
+        roles.create(newAccount, request);
 
         // 8. Xếp email vào outbox trong cùng giao dịch; worker gửi sau khi commit.
         outbox.enqueue(newAccount.getId(), AccountEmailOutbox.Purpose.VERIFY_EMAIL, verificationToken.getId());
@@ -119,7 +127,7 @@ public class AuthService {
     @Transactional(noRollbackFor = {IllegalArgumentException.class, IllegalStateException.class})
     public AuthResponseDTO login(LoginRequestDTO request) {
         // 1. Tìm tài khoản bằng Email
-        Account account = accountRepository.lockByEmail(request.getEmail())
+        Account account = accountRepository.lockByEmail(request.getEmail().trim().toLowerCase(Locale.ROOT))
             .orElseThrow(() -> new IllegalArgumentException("Thông tin đăng nhập không đúng"));
 
         // 2. Kiểm tra trạng thái xác thực và khóa vĩnh viễn từ Admin
@@ -178,6 +186,8 @@ public class AuthService {
             accountRepository.save(account);
         }
 
+        roles.checkLoginRole(account, request.getRole());
+
         // 6. Sinh JWT và trả về
         return new AuthResponseDTO(issue(account), account.getEmail(), account.getVaiTro());
     }
@@ -204,7 +214,8 @@ public class AuthService {
         }
         account.setTrangThai("DA_KICH_HOAT");
         accountRepository.save(account);
-        HotelCustomerProvisioning.Result profile = customers.provision(account);
+        HotelCustomerProvisioning.Result profile = "ROLE_APPLICANT".equals(account.getVaiTro())
+                ? HotelCustomerProvisioning.Result.APPROVAL_PENDING : customers.provision(account);
 
         // Xóa token sau khi đã sử dụng
         verificationTokenRepository.delete(verificationToken);
@@ -298,6 +309,48 @@ public class AuthService {
 
         // Mọi link đặt lại đã cấp (kể cả link vừa dùng) hết hiệu lực; token VERIFY_EMAIL giữ nguyên.
         verificationTokenRepository.deleteByAccountAndPurpose(account.getId(), RESET_PASSWORD);
+    }
+
+    /** Only incorrect-current-password failures commit their attempt counter; other failures roll back. */
+    private static class IncorrectCurrentPasswordException extends IllegalArgumentException {
+        IncorrectCurrentPasswordException(String message) { super(message); }
+    }
+
+    @Transactional(noRollbackFor = IncorrectCurrentPasswordException.class)
+    public void changePassword(JwtTokenProvider.Session session, ChangePasswordRequestDTO request) {
+        Account account = accountRepository.lockById(session.accountId())
+                .orElseThrow(() -> new AccountAccessDeniedException("SESSION_REVOKED", "Phiên đăng nhập không còn hợp lệ."));
+        if (!"DA_KICH_HOAT".equals(account.getTrangThai()) || !session.matches(account.getTokenVersion())) {
+            throw new AccountAccessDeniedException("SESSION_REVOKED", "Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.");
+        }
+        if (!request.matKhauMoi().equals(request.nhapLaiMatKhauMoi())) {
+            throw new IllegalArgumentException("Mật khẩu nhập lại không khớp.");
+        }
+        if (account.getMatKhau() == null || account.getMatKhau().isBlank()) {
+            throw new IllegalArgumentException("Tài khoản đăng nhập bằng Google chưa có mật khẩu để thay đổi.");
+        }
+        if (account.getThoiGianKhoa() != null && account.getThoiGianKhoa().isAfter(now())) {
+            throw new IllegalStateException("Tài khoản đang bị khóa tạm thời. Vui lòng thử lại sau.");
+        }
+        if (!passwordEncoder.matches(request.matKhauHienTai(), account.getMatKhau())) {
+            int attempts = account.getSoLanDangNhapSai() + 1;
+            account.setSoLanDangNhapSai(attempts);
+            if (attempts >= MAX_FAILED_ATTEMPTS) account.setThoiGianKhoa(now().plusMinutes(LOCK_DURATION_MINUTES));
+            accountRepository.save(account);
+            throw new IncorrectCurrentPasswordException(attempts >= MAX_FAILED_ATTEMPTS
+                    ? "Nhập sai mật khẩu quá nhiều lần. Tài khoản tạm khóa trong 15 phút."
+                    : "Mật khẩu hiện tại không đúng.");
+        }
+        if (request.matKhauHienTai().equals(request.matKhauMoi())) {
+            throw new IllegalArgumentException("Mật khẩu mới phải khác mật khẩu hiện tại.");
+        }
+        account.setMatKhau(passwordEncoder.encode(request.matKhauMoi()));
+        account.setSoLanDangNhapSai(0);
+        account.setThoiGianKhoa(null);
+        account.revokeTokens();
+        accountRepository.save(account);
+        verificationTokenRepository.deleteByAccountAndPurpose(account.getId(), RESET_PASSWORD);
+        outbox.enqueue(account.getId(), AccountEmailOutbox.Purpose.PASSWORD_CHANGED, null);
     }
 
     @Value("${google.client-id}")

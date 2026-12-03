@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AdminAccountsApi, USE_MOCK_AUTH } from '../../api/hotel'
 import { useAuth } from '../../store/auth'
+import RoleRequests from './RoleRequests'
+import { roleLabel as hotelRoleLabel } from '../../components/RoleChoice'
 
 const ROLES = [
   { value: 'ROLE_USER', label: 'Khách hàng' },
@@ -13,7 +15,7 @@ const STATUSES = [
   { value: 'BI_KHOA', label: 'Đã khóa' },
 ]
 
-const roleLabel = (role: string) => ROLES.find((item) => item.value === role)?.label ?? role
+const roleLabel = (role: string) => role === 'ROLE_APPLICANT' ? 'Chờ duyệt vai trò' : ROLES.find((item) => item.value === role)?.label ?? role
 const statusLabel = (status: string) =>
   status === 'DA_KICH_HOAT' ? 'Đang hoạt động' : status === 'BI_KHOA' ? 'Đã khóa' : 'Chờ xác thực'
 
@@ -26,7 +28,7 @@ export default function AccountsPage() {
     queryFn: AdminAccountsApi.list,
     enabled: !USE_MOCK_AUTH,
   })
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['admin-accounts'] })
+  const refresh = () => Promise.all([queryClient.invalidateQueries({ queryKey: ['admin-accounts'] }), queryClient.invalidateQueries({ queryKey: ['role-requests'] })])
   const updateRole = useMutation({
     mutationFn: ({ id, value }: { id: string; value: string }) => AdminAccountsApi.updateRole(id, value),
     onSuccess: refresh,
@@ -61,6 +63,7 @@ export default function AccountsPage() {
       <button className="btn" onClick={() => refresh()} disabled={accounts.isFetching}>Làm mới</button>
     </div>
 
+    <RoleRequests />
     <label className="search">
       Tìm theo tên, email hoặc số điện thoại
       <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nhập từ khóa..." />
@@ -87,8 +90,8 @@ export default function AccountsPage() {
             <td><b>{account.hoTen}</b><br /><small className="mut">{account.email}</small></td>
             <td>{account.soDienThoai || '—'}<br /><small className="mut">{account.authProvider}</small></td>
             <td>
-              <select aria-label={`Vai trò của ${account.hoTen}`} value={account.vaiTro}
-                disabled={isSelf || rowPending}
+              <>{account.hotelRole ? <><b>{hotelRoleLabel(account.hotelRole)}</b>{account.branchId != null && <small className="mut" style={{ display: 'block' }}>Chi nhánh #{account.branchId}</small>}</> : <select aria-label={`Vai trò của ${account.hoTen}`} value={account.vaiTro}
+                disabled={isSelf || rowPending || account.vaiTro === 'ROLE_APPLICANT'}
                 onChange={(event) => {
                   const value = event.target.value
                   if (confirm(`Đổi vai trò của ${account.hoTen} thành “${roleLabel(value)}”?`)) {
@@ -97,7 +100,7 @@ export default function AccountsPage() {
                 }}>
                 {!ROLES.some((role) => role.value === account.vaiTro) && <option value={account.vaiTro}>{roleLabel(account.vaiTro)}</option>}
                 {ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
-              </select>
+              </select>}</>
             </td>
             <td>
               <select aria-label={`Trạng thái của ${account.hoTen}`} value={account.trangThai}

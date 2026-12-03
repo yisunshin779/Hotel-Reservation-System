@@ -46,7 +46,9 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(Map.of(
                     "status", "success",
-                    "message", "Đăng ký thành công! Hệ thống đang chờ xác thực email."
+                    "message", "GUEST".equals(request.getRole())
+                        ? "Đăng ký thành công! Vui lòng xác thực email trước khi đăng nhập."
+                        : "Đã gửi yêu cầu đăng ký vai trò. Vui lòng xác thực email; sau đó chờ Admin duyệt cấp quyền."
                 ));
     }
 
@@ -72,7 +74,9 @@ public class AuthController {
         // bookingProfile: READY, PENDING_REVIEW (cần hỗ trợ liên kết hồ sơ trước khi đặt phòng) hoặc NOT_REQUIRED.
         return ResponseEntity.ok(java.util.Map.of(
             "status", "success",
-            "message", "Tài khoản đã được xác thực thành công. Bạn có thể đăng nhập.",
+            "message", profile == com.Hotel.Module_TaiKhoan.service.HotelCustomerProvisioning.Result.APPROVAL_PENDING
+                ? "Email đã xác thực. Yêu cầu đăng ký vai trò đang chờ Admin phê duyệt."
+                : "Tài khoản đã được xác thực thành công. Bạn có thể đăng nhập.",
             "bookingProfile", profile.bookingProfile()
         ));
     }
