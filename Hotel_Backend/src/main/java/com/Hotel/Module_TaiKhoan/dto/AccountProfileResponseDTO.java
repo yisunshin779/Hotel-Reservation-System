@@ -34,6 +34,12 @@ public class AccountProfileResponseDTO {
         return dto;
     }
 
+    private String hotelRole;
+    private Long branchId;
+    public String getHotelRole() { return hotelRole; }
+    public Long getBranchId() { return branchId; }
+    public void setHotelIdentity(String role, Long branch) { this.hotelRole = role; this.branchId = branch; }
+
     public UUID getId() { return id; }
     public String getHoTen() { return hoTen; }
     public String getEmail() { return email; }

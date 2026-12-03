@@ -1,5 +1,7 @@
 package com.Hotel.Module_DatPhong.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -32,6 +34,17 @@ public record RoomAvailabilityDTO(
                 offer.capacity(),offer.quantity(),offer.nights(),offer.total(),
                 offer.prices().stream().map(price -> new NightPrice(price.date(),price.price())).toList(),
                 offer.branchId(),offer.branchName());
+    }
+
+    // The live frontend also reads these names for the same branch.
+    @JsonProperty("branchId")
+    public long branchId() {
+        return chiNhanhId;
+    }
+
+    @JsonProperty("branchName")
+    public String branchName() {
+        return tenChiNhanh;
     }
 
     public record NightPrice(LocalDate ngay, BigDecimal gia) {}

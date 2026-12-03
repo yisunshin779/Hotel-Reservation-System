@@ -47,7 +47,7 @@ public class AccountService {
     public AccountProfileResponseDTO getCurrentProfile(String email) {
         Account account = accountRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông tin tài khoản."));
-        return AccountProfileResponseDTO.fromEntity(account);
+        return selfProfile(account);
     }
 
     /**
@@ -85,7 +85,7 @@ public class AccountService {
                     WHERE user_id = ? AND deleted_at IS NULL
                     """, name, phone, account.getDiaChi(), account.getQuocTich(), linkedUser);
         }
-        return AccountProfileResponseDTO.fromEntity(saved);
+        return selfProfile(saved);
     }
 
     public List<AccountProfileResponseDTO> getAllAccounts() {
@@ -120,7 +120,7 @@ public class AccountService {
                 .stream().findFirst().orElseThrow(()->new AccountConflictException("LINKED_USER_MISSING","Linked business account no longer exists."));
             String currentBusinessRole=linkedRole.getKey();Long currentBranch=linkedRole.getValue();
             if(!List.of("ADMIN","RECEPTIONIST","HOUSEKEEPING").contains(currentBusinessRole)){
-                if(newRole.equals(target.getVaiTro())&&requestedBranch==null)return AccountProfileResponseDTO.fromEntity(target);
+                if(newRole.equals(target.getVaiTro())&&requestedBranch==null)return selfProfile(target);
                 throw new AccountConflictException("ROLE_MANAGED_BY_HOTEL_USERS","This linked customer role cannot be changed through staff role management.");
             }
             String desiredBusinessRole=switch(newRole){
@@ -135,7 +135,7 @@ public class AccountService {
                 desiredBranch=null;
             }else{
                 if(target.getVaiTro().equals(newRole)&&currentBusinessRole.equals(desiredBusinessRole)&&requestedBranch==null)
-                    return AccountProfileResponseDTO.fromEntity(target);
+                    return selfProfile(target);
                 if(requestedBranch==null)
                     throw new AccountConflictException("ACTIVE_BRANCH_REQUIRED","Select an active branch for every role change to receptionist or housekeeping staff.");
                 desiredBranch=requestedBranch;
@@ -144,7 +144,7 @@ public class AccountService {
                     throw new AccountConflictException("ACTIVE_BRANCH_REQUIRED","Select an active branch for receptionist or housekeeping staff.");
             }
             if(target.getVaiTro().equals(newRole)&&currentBusinessRole.equals(desiredBusinessRole)&&Objects.equals(currentBranch,desiredBranch))
-                return AccountProfileResponseDTO.fromEntity(target);
+                return selfProfile(target);
             if(ADMIN.equals(target.getVaiTro())&&ACTIVE.equals(target.getTrangThai())&& !"ROLE_ADMIN".equals(newRole))
                 requireAnotherActiveAdmin(target.getId());
 
@@ -159,18 +159,18 @@ public class AccountService {
             String oldRole=target.getVaiTro();target.setVaiTro(newRole);target.revokeTokens();
             Account saved=accountRepository.saveAndFlush(target);
             audit(actorId,target.getId(),"ACCOUNT_ROLE_CHANGED","vai_tro",oldRole,newRole);
-            return AccountProfileResponseDTO.fromEntity(saved);
+            return selfProfile(saved);
         }
         if(List.of("ROLE_RECEPTIONIST","ROLE_HOUSEKEEPING").contains(newRole))
             throw new AccountConflictException("STAFF_LINK_REQUIRED","A branch-scoped staff role requires a linked hotel.users staff profile; provision the employee before changing this account role.");
         if(requestedBranch!=null)
             throw new AccountConflictException("BRANCH_SCOPE_REQUIRES_STAFF_LINK","A branch can only be assigned to a linked hotel.users staff profile.");
-        if(newRole.equals(target.getVaiTro()))return AccountProfileResponseDTO.fromEntity(target);
+        if(newRole.equals(target.getVaiTro()))return selfProfile(target);
         if(ADMIN.equals(target.getVaiTro())&&ACTIVE.equals(target.getTrangThai()))requireAnotherActiveAdmin(target.getId());
         String before=target.getVaiTro();target.setVaiTro(newRole);target.revokeTokens();
         Account saved=accountRepository.saveAndFlush(target);
         audit(actorId,target.getId(),"ACCOUNT_ROLE_CHANGED","vai_tro",before,newRole);
-        return AccountProfileResponseDTO.fromEntity(saved);
+        return selfProfile(saved);
     }
 
     /**
@@ -214,7 +214,7 @@ public class AccountService {
             resumeVerificationEmail(target.getId());
         }
         audit(actorId, target.getId(), unlock ? "ACCOUNT_UNLOCKED" : "ACCOUNT_LOCKED", "trang_thai", before, after);
-        return AccountProfileResponseDTO.fromEntity(saved);
+        return selfProfile(saved);
     }
 
     /**
@@ -312,6 +312,20 @@ public class AccountService {
                 INSERT INTO hotel.account_audit_logs(actor_account_id, target_account_id, action, before_data, after_data,ip)
                 VALUES (?, ?, ?, jsonb_build_object(?::text, ?::text), jsonb_build_object(?::text, ?::text),?::inet)
                 """, actor, target, action, field, before, field, after,com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
+    }
+
+    private AccountProfileResponseDTO selfProfile(Account account) {
+        var profile = AccountProfileResponseDTO.fromEntity(account);
+        Long user = linkedUser(account.getId());
+        if (user != null) {
+            jdbc.query("SELECT r.code, u.branch_id FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id "
+                    + "WHERE u.id=? AND u.active AND u.deleted_at IS NULL AND (u.locked_until IS NULL OR u.locked_until<=now())",
+                    (rs, row) -> {
+                        profile.setHotelIdentity(rs.getString("code"), rs.getObject("branch_id", Long.class));
+                        return true;
+                    }, user);
+        }
+        return profile;
     }
 
     private Long linkedUser(UUID account) {

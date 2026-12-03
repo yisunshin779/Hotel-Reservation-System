@@ -2038,6 +2038,8 @@ class AccountBookingIntegrationTest {
         String staffToken = linkedBearer("lifecycle-login@example.test", staff);
         String otherStaffToken = linkedBearer("other-login@example.test", otherStaff);
         String cleanerToken = linkedBearer("cleaner-login@example.test", cleaner);
+        mvc.perform(get("/api/v1/accounts/me").header("Authorization", cleanerToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.hotelRole").value("HOUSEKEEPING"));
         String otherCleanerToken = linkedBearer("other-cleaner-login@example.test", otherCleaner);
         long type = jdbc.queryForObject("""
                 INSERT INTO hotel.room_types(branch_id,name,capacity,base_price)
@@ -4414,7 +4416,9 @@ class AccountBookingIntegrationTest {
                 .andExpect(jsonPath("$[0].tongGiaKyO").value(300))
                 .andExpect(jsonPath("$[1].id").value("hotel:"+first[1]))
                 .andExpect(jsonPath("$[1].tongGiaKyO").value(550))
-                .andExpect(jsonPath("$[1].chiNhanhId").value(first[0]));
+                .andExpect(jsonPath("$[1].chiNhanhId").value(first[0]))
+                .andExpect(jsonPath("$[1].branchId").value(first[0]))
+                .andExpect(jsonPath("$[1].branchName").value(jdbc.queryForObject("SELECT name FROM hotel.branches WHERE id=?",String.class,first[0])));
         mvc.perform(search.get().param("maLoaiPhong","hotel:"+first[1]).param("tienNghi","wifi","pool")
                 .param("huongNhin","SEA").param("tongGiaToiThieu","550").param("tongGiaToiDa","550"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
@@ -4451,6 +4455,9 @@ class AccountBookingIntegrationTest {
         var two = searchResult(token, type, start, end, 2, 2);
         assertEquals(0, new java.math.BigDecimal("700").compareTo(two.path("tongGiaKyO").decimalValue()));
         assertEquals(0, new java.math.BigDecimal("100").compareTo(two.path("giaTienCoBan").decimalValue()));
+        assertEquals(fixture[0], two.path("branchId").asLong());
+        assertEquals(jdbc.queryForObject("SELECT name FROM hotel.branches WHERE id=?", String.class, fixture[0]),
+                two.path("branchName").asText());
         assertEquals(2, two.path("soLuongPhong").asInt());
         assertEquals(3, two.path("soDem").asInt());
         assertEquals(2, two.path("tongSoPhong").asInt());

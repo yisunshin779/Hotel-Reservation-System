@@ -29,11 +29,12 @@ const saveUser = (email: string, s: StoredUser) => {
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-const mapBackendUser = (profile: { id: string; hoTen: string; email: string; soDienThoai?: string | null; cccd?: string | null; vaiTro: string }): User => {
-  const role = profile.vaiTro.replace(/^ROLE_/, '').toLowerCase()
-  const roleMap: Record<string, Role> = { user: 'guest', guest: 'guest', receptionist: 'receptionist', manager: 'manager', admin: 'admin' }
+const mapBackendUser = (profile: { id: string; hoTen: string; email: string; soDienThoai?: string | null; cccd?: string | null; vaiTro: string; hotelRole?: string | null; branchId?: number | null }): User => {
+  const role = (profile.vaiTro === 'ROLE_ADMIN' ? profile.vaiTro : profile.hotelRole ?? profile.vaiTro).replace(/^ROLE_/, '').toLowerCase()
+  const roleMap: Record<string, Role> = { user: 'guest', guest: 'guest', receptionist: 'receptionist', manager: 'manager', admin: 'admin', housekeeping: 'housekeeping' }
   return {
     id: profile.id,
+    branchId: profile.branchId == null ? undefined : String(profile.branchId),
     fullName: profile.hoTen,
     email: profile.email,
     phone: profile.soDienThoai ?? undefined,
