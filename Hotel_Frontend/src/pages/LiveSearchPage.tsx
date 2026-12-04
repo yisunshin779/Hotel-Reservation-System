@@ -1,3 +1,4 @@
+import { criteriaQuery } from '../lib/roomDisplay'
 import SelectField from '../components/controls/SelectField'
 import DateField from '../components/controls/DateField'
 import { useState } from 'react'
@@ -49,6 +50,7 @@ export default function LiveSearchPage() {
       <p>{criteria?.ngayNhan} → {criteria?.ngayTra} · {room.soDem} đêm × {room.soLuongPhong} phòng</p>
       <p className="price">{vnd(room.tongGiaKyO)}</p>
       <details><summary>Giá theo đêm (mỗi phòng)</summary>{room.giaTheoDem.map(n => <p key={n.ngay}>{n.ngay}: {vnd(n.gia)}</p>)}</details>
+      {criteria && <Link className="btn" to={'/rooms/' + encodeURIComponent(room.id) + '?' + criteriaQuery(criteria)}>Tiện nghi & đánh giá phòng</Link>}
       <button className="btn primary" disabled={changed || query.isFetching || !!query.error || user.role !== 'guest'}
         onClick={() => navigate('/book', { state: { room, criteria } })}>Tiếp tục đặt phòng</button>
     </article>)}

@@ -15,21 +15,32 @@ const ROLE_LABEL: Record<string, string> = {
   housekeeping: 'Dọn phòng',
 }
 
-const GROUPS = [
+interface NavItem { to: string; label: string; end?: boolean; roles?: string[] }
+const GROUPS: { title: string; adminOnly: boolean; items: NavItem[] }[] = [
   {
     title: 'Vận hành khách sạn', adminOnly: false,
     items: [
       { to: '/dashboard', label: 'Tổng quan', end: true },
-      { to: '/dashboard/rooms', label: 'Sơ đồ phòng' },
-      { to: '/dashboard/housekeeping', label: 'Dọn phòng' },
-      { to: '/dashboard/reservations', label: 'Đơn đặt phòng' },
+      { to: '/dashboard/rooms', label: BACKEND_ENABLED ? 'Phòng & hạng phòng' : 'Sơ đồ phòng', roles: ['manager', 'admin'] },
+      { to: '/dashboard/housekeeping', label: 'Dọn phòng', roles: ['receptionist', 'housekeeping'] },
+      { to: '/dashboard/reservations', label: 'Đơn đặt phòng', roles: ['receptionist', 'admin'] },
+      ...(BACKEND_ENABLED ? [
+        { to: '/dashboard/walk-in', label: 'Đặt phòng tại quầy', roles: ['receptionist'] },
+        { to: '/dashboard/support', label: 'Yêu cầu hỗ trợ', roles: ['receptionist'] },
+        { to: '/dashboard/maintenance', label: 'Bảo trì phòng', roles: ['receptionist', 'admin'] },
+        { to: '/dashboard/refunds', label: 'Hoàn tiền mặt', roles: ['receptionist', 'admin'] },
+      ] : []),
     ],
   },
   {
     title: 'Quản trị', adminOnly: true,
     items: [
       { to: '/dashboard/reports', label: 'Báo cáo' },
-      { to: '/dashboard/pricing', label: 'Giá & khuyến mãi' },
+      { to: '/dashboard/pricing', label: 'Giá & khuyến mãi', roles: ['admin'] },
+      ...(BACKEND_ENABLED ? [
+        { to: '/dashboard/branches', label: 'Chi nhánh', roles: ['admin'] },
+        { to: '/dashboard/services', label: 'Dịch vụ tính phí', roles: ['admin'] },
+      ] : []),
       { to: '/dashboard/reviews', label: 'Đánh giá' },
     ],
   },
@@ -37,7 +48,13 @@ const GROUPS = [
 
 const TITLES: Record<string, string> = {
   '/dashboard': 'Tổng quan',
-  '/dashboard/rooms': 'Sơ đồ phòng',
+  '/dashboard/rooms': 'Phòng & hạng phòng',
+  '/dashboard/walk-in': 'Đặt phòng tại quầy',
+  '/dashboard/support': 'Yêu cầu hỗ trợ',
+  '/dashboard/maintenance': 'Bảo trì phòng',
+  '/dashboard/refunds': 'Hoàn tiền mặt',
+  '/dashboard/branches': 'Chi nhánh',
+  '/dashboard/services': 'Dịch vụ tính phí',
   '/dashboard/housekeeping': 'Công việc dọn phòng',
   '/dashboard/reservations': 'Đơn đặt phòng',
   '/dashboard/reports': 'Báo cáo',
@@ -68,7 +85,7 @@ export default function DashboardLayout() {
           <div key={g.title}>
             <div className="dsh-group">{g.title}</div>
             <nav>
-              {g.items.filter(i => user?.role !== 'housekeeping' || i.to === '/dashboard' || i.to === '/dashboard/housekeeping').map((i) => (
+              {g.items.filter(i => (!BACKEND_ENABLED || !i.roles || i.roles.includes(user?.role || '')) && (user?.role !== 'housekeeping' || i.to === '/dashboard' || i.to === '/dashboard/housekeeping')).map((i) => (
                 <NavLink key={i.to} to={i.to} end={i.end} onClick={() => setOpen(false)}>{i.label}</NavLink>
               ))}
             </nav>

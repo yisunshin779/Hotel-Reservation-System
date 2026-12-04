@@ -19,7 +19,7 @@ export default function LiveStayPage() {
     {code && <Stay key={user?.id + ':' + code} code={code} />}
   </>
 }
-function Stay({ code }: { code: string }) {
+export function Stay({ code }: { code: string }) {
   const user = useAuth(s => s.user)
   const client = useQueryClient()
   const key = ['stay-payment', user?.id, code]
@@ -36,7 +36,7 @@ function Stay({ code }: { code: string }) {
   })
   const checkin = useMutation({
     mutationFn: () => api.post(base + '/checkin', { roomIds: selected, guest }),
-    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: key }), client.invalidateQueries({ queryKey: ['operations'] }), client.invalidateQueries({ queryKey: ['my-booking-history'] })]),
     onError: () => { rooms.reset(); setSelected([]) },
   })
   const billKey = ['stay-bill', user?.id, r?.reservationId]
@@ -52,7 +52,7 @@ function Stay({ code }: { code: string }) {
     onSuccess: () => { setCashReceived(false); return client.invalidateQueries({ queryKey: billKey }) },
   })
   const checkout = useMutation({ mutationFn: () => api.post(base + '/checkout'),
-    onSuccess: () => client.invalidateQueries({ queryKey: key }) })
+    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: key }), client.invalidateQueries({ queryKey: ['operations'] }), client.invalidateQueries({ queryKey: ['my-booking-history'] })]) })
   const invoice = useMutation({
     mutationFn: async () => (await api.get(base + '/checkout/invoice/export', { responseType: 'blob' })).data as Blob,
     onSuccess: blob => {

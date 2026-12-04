@@ -36,7 +36,7 @@ export interface PaymentSummary {
 }
 export interface CleaningRoom {
   roomId: number; roomNumber: string; floor: number; occupancy: string
-  cleaningStatus: 'DIRTY' | 'CLEANING' | 'READY'; version: number
+  cleaningStatus: 'DIRTY' | 'CLEANING' | 'READY'; version: number; maintained: boolean
 }
 export type ReportType = 'revenue' | 'occupancy' | 'reservations' | 'promotions'
 export interface ReportFilter {

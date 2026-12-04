@@ -1,3 +1,4 @@
+import { ReportRoomIssue } from '../../components/RoomIssues'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LiveApi } from '../../api/backend'
 import { useAuth } from '../../store/auth'
@@ -9,7 +10,7 @@ export default function LiveHousekeepingPage() {
   const q = useQuery({ queryKey: key, queryFn: LiveApi.rooms, refetchInterval: 5000 })
   const update = useMutation({ mutationFn: LiveApi.clean, onSettled: () => client.invalidateQueries({ queryKey: key }) })
   const queue = q.data?.filter(r => r.cleaningStatus !== 'READY') ?? []
-  return <><h1>Công việc dọn phòng</h1>
+  return <div className="op-page"><h1>Công việc dọn phòng</h1>
     <p className="mut">Phòng thuộc chi nhánh được phân công. Tự cập nhật mỗi 5 giây.</p>
     {q.isLoading && <p>Đang tải phòng...</p>}
     {q.error && <p className="err">{q.error.message}</p>}
@@ -19,8 +20,10 @@ export default function LiveHousekeepingPage() {
       <div className="house-room-id"><span>Phòng</span><b>{r.roomNumber}</b></div>
       <div className="house-room-meta"><b>Tầng {r.floor}</b><span>{r.cleaningStatus === 'DIRTY' ? 'Cần dọn' : 'Đang dọn'}</span></div>
       {r.occupancy !== 'VACANT' && <span>Phòng chưa trống</span>}
-      <button className="btn primary" disabled={update.isPending || q.isFetching || r.occupancy !== 'VACANT'}
-        onClick={() => update.mutate(r)}>{r.cleaningStatus === 'DIRTY' ? 'Nhận dọn phòng' : 'Hoàn tất · Sẵn sàng'}</button>
+      {r.maintained && <p>Phòng đang bảo trì</p>}
+      {user?.role === 'housekeeping' && <button className="btn primary" disabled={update.isPending || q.isFetching || r.occupancy !== 'VACANT' || r.maintained}
+        onClick={() => update.mutate(r)}>{r.cleaningStatus === 'DIRTY' ? 'Nhận dọn phòng' : 'Hoàn tất · Sẵn sàng'}</button>}
+      {user?.role === 'housekeeping' && r.cleaningStatus === 'CLEANING' && r.occupancy === 'VACANT' && !r.maintained && <ReportRoomIssue roomId={r.roomId} />}
     </article>)}</div>
-  </>
+  </div>
 }

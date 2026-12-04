@@ -46,6 +46,7 @@ export default function LiveMyBookingsPage({ feedbackOnly = false }: { feedbackO
       <div className="history-card-top"><HistoryCode code={b.code} /><span className={'history-badge state-' + b.reservationStatus.toLowerCase()}>{ROOM_STATUS[b.reservationStatus] ?? b.reservationStatus}</span></div>
       <h2>{b.branchName}</h2><p className="history-room-name">{b.roomTypeName || 'Đặt phòng'}</p>
       <div className="history-info"><span>Nhận phòng <b>{historyDate(b.checkIn)}</b></span><span>Trả phòng <b>{historyDate(b.checkOut)}</b></span><span>Ngày đặt <b>{historyDate(b.createdAt)}</b></span></div>
+      {feedbackOnly && <Link className="btn" to={'/pay/' + encodeURIComponent(b.code)}>Chi tiết kỳ nghỉ & đánh giá</Link>}
       {!feedbackOnly && <div className="history-card-bottom"><div><span className={'history-badge payment-' + b.paymentStatus.toLowerCase()}>{PAYMENT_STATUS[b.paymentStatus] ?? b.paymentStatus}</span><dl className="history-money"><div><dt>Tổng tiền</dt><dd>{vnd(b.totalAmount)}</dd></div><div><dt>Đã thu</dt><dd>{vnd(b.paidAmount)}</dd></div>{b.refundAmount > 0 && <div><dt>Đã hoàn</dt><dd>{vnd(b.refundAmount)}</dd></div>}<div><dt>Còn phải trả</dt><dd>{vnd(b.remainingAmount)}</dd></div></dl></div>
         <Link className={'btn ' + (b.reservationStatus === 'PENDING_PAYMENT' ? 'primary' : '')} to={'/pay/' + encodeURIComponent(b.code)}>{b.reservationStatus === 'PENDING_PAYMENT' ? 'Tiếp tục thanh toán' : 'Xem chi tiết đơn'}</Link>
       </div>}

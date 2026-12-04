@@ -1172,6 +1172,19 @@ class AccountBookingIntegrationTest {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("NEW"))
                 .andReturn().getResponse().getContentAsString()).path("id").asLong();
         String replies="/api/v1/reception/support-requests/"+request+"/replies";
+        mvc.perform(get(replies).header("Authorization",staff))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/v1/bookings/mine/support/"+request+"/replies").header("Authorization",owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        registerAndVerify("empty-replies-stranger@example.test");
+        String stranger=loginBearer("empty-replies-stranger@example.test");
+        mvc.perform(get("/api/v1/bookings/mine/support/"+request+"/replies").header("Authorization",stranger))
+                .andExpect(status().isNotFound());
+        long[] other=stayFixture("Empty replies other branch",1);
+        String outside=linkedBearer("empty-replies-outside-login@example.test",
+                fixtureUser("empty-replies-outside@example.test","!",role("RECEPTIONIST"),other[0]));
+        mvc.perform(get(replies).header("Authorization",outside)).andExpect(status().isNotFound());
+
         mvc.perform(post(replies).header("Authorization",owner).contentType("application/json").content("{\"message\":\"Hello\"}"))
                 .andExpect(status().isForbidden());
         mvc.perform(post(replies).header("Authorization",staff).contentType("application/json").content("{\"message\":\"  \"}"))
@@ -4171,6 +4184,11 @@ class AccountBookingIntegrationTest {
             String single=guestHold(owner,f[1],day,day.plusDays(1));
             jdbc.update("UPDATE hotel.reservations SET status='CHECKED_OUT',check_in=current_date-2,check_out=current_date-1,hold_expires_at=NULL WHERE code=?",single);
             String singleUrl="/api/v1/bookings/mine/"+single+"/review";
+            mvc.perform(get(singleUrl).header("Authorization",owner))
+                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("REVIEW_NOT_FOUND"));
+            registerAndVerify("review-read-stranger@example.test");
+            String reviewStranger=loginBearer("review-read-stranger@example.test");
+            mvc.perform(get(singleUrl).header("Authorization",reviewStranger)).andExpect(status().isForbidden());
             mvc.perform(post(singleUrl).header("Authorization",owner).contentType("application/json")
                     .content("{\"score\":5,\"content\":\"Great stay\"}"))
                     .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("REVIEW_POLICY_REQUIRED"));
@@ -4180,6 +4198,9 @@ class AccountBookingIntegrationTest {
                     .content("{\"score\":5,\"content\":\"Great stay\"}"))
                     .andExpect(status().isCreated()).andExpect(jsonPath("$.roomTypeId").value(f[1]))
                     .andExpect(jsonPath("$.score").value(5)).andReturn().getResponse().getContentAsString());
+            mvc.perform(get(singleUrl).header("Authorization",owner))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(singleReview.path("id").asLong()))
+                    .andExpect(jsonPath("$.score").value(5));
             mvc.perform(post(singleUrl).header("Authorization",owner).contentType("application/json")
                     .content("{\"score\":4,\"content\":\"Duplicate\"}"))
                     .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REVIEW_ALREADY_EXISTS"));
@@ -4187,6 +4208,8 @@ class AccountBookingIntegrationTest {
                     .content("{\"score\":4,\"content\":\"Edited\"}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(singleReview.path("id").asLong()))
                     .andExpect(jsonPath("$.score").value(4)).andExpect(jsonPath("$.roomTypeId").value(f[1]));
+            mvc.perform(get(singleUrl).header("Authorization",owner))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.score").value(4));
             mvc.perform(put(singleUrl).header("Authorization",owner).contentType("application/json")
                     .content("{\"score\":4,\"content\":\"A very long review text\"}"))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REVIEW_TOO_LONG"));

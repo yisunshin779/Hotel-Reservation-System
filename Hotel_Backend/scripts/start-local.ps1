@@ -109,7 +109,7 @@ while ((Get-Date) -lt $deadline) {
     $backend = OwnedProcess 'backend'
     if (!$backend) { throw 'Backend exited. Inspect .local/runtime/backend.log and backend-error.log.' }
     try {
-        $response = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:8080/api/v1/auth/registration-options' -TimeoutSec 3
+        $response = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8080/api/v1/auth/registration-options' -TimeoutSec 3
         if ($response.StatusCode -eq 200) { $ready = $true; break }
     } catch { }
     Start-Sleep -Seconds 1

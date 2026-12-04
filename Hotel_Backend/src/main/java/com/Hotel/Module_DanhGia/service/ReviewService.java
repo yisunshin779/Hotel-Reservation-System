@@ -47,7 +47,8 @@ public class ReviewService {
         return repository.update(reservation,before,roomType,draft,customers.customerActor(customer),ip);
     }
 
-    @Transactional(readOnly=true)
+    // Identity verification acquires shared row locks to fence account/role changes.
+    @Transactional
     public Review mine(Session session,String code){
         long customer=customer(session);
         var reservation=repository.reservation(code,false);

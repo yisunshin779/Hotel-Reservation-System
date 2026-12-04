@@ -81,4 +81,9 @@ Bộ local Windows đã thiết lập trên máy hiện tại: [hướng dẫn b
 - Đăng ký → email vào hộp thư local → xác thực → đăng nhập và tạo hồ sơ khách đã kiểm tra thực tế.
 - Compose đã kiểm tra cấu hình YAML; chưa chạy toàn bộ container trên máy hiện tại vì máy chưa có Docker. Cần xác nhận lượt khởi động Docker đầu tiên trên máy thành viên dùng Docker Desktop.
 
-Các màn hình quản lý mở rộng của backend nhóm được liệt kê trong TODO-API; bản này nối luồng đang có và luồng đặt phòng mới, chưa có giao diện cho mọi API mới.
+Các màn hình vận hành mở rộng đã nối: danh sách đơn và thu/hoàn tiền tại quầy; đặt walk-in; hộp thư hỗ trợ; danh mục phòng/hạng phòng; bảo trì và báo sự cố; giá/khuyến mãi; chi nhánh; dịch vụ và hóa đơn. Menu được giới hạn theo đúng quyền backend. Khách xem phòng/đánh giá thật, đổi hoặc hủy có báo phí, gửi hỗ trợ, đánh giá đủ tiêu chí và tải hóa đơn trong chi tiết đơn.
+
+Chi tiết từng màn hình, quyền và phần còn cần tích hợp ngoài nằm trong [ma trận API](Hotel_Frontend/TODO-API.md).
+
+
+Lượt kiểm tra các màn hình mở rộng: build/lint frontend và 14 test API/QR đạt; 150 kiểm thử tích hợp backend đạt, sau đó chạy lại hai hồi quy hỗ trợ/đánh giá sau bản vá cuối. Trình duyệt đã kiểm tra các luồng mới trên database dev riêng, gồm gửi lại thu tiền khi mất phản hồi, đổi/hủy có phí, hỗ trợ hai chiều, walk-in, bill dịch vụ, checkout, sự cố/bảo trì, giá/ưu đãi/chi nhánh, đánh giá và hóa đơn. Database ứng dụng đang dùng không chứa các giao dịch thử này.

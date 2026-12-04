@@ -93,7 +93,7 @@ public class JdbcSupportRepository implements SupportRepository {
         if(found.isEmpty()&&!Boolean.TRUE.equals(jdbc.queryForObject("""
             SELECT EXISTS(SELECT 1 FROM hotel.support_requests s JOIN hotel.reservations r ON r.id=s.reservation_id
               WHERE s.id=?
-            """+scope,Boolean.class,args.toArray())))
+            """+scope+")",Boolean.class,args.toArray())))
             throw new SupportException(404,"SUPPORT_NOT_FOUND","Support request not found within your scope.",Map.of(),null);
         return found;
     }

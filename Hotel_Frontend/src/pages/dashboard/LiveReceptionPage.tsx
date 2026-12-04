@@ -1,0 +1,89 @@
+import StayServices from '../../components/StayServices'
+import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { Ops, post } from '../../api/operations'
+import type { StaffDetail } from '../../api/operations'
+import { RoleRequestsApi } from '../../api/hotel'
+import { Badge, Pager, Result, State } from '../../components/OperationsUI'
+import { STATUS, useActor, useCommand } from '../../lib/operations'
+import ReservationActions from '../../components/ReservationActions'
+import DateField from '../../components/controls/DateField'
+import SelectField from '../../components/controls/SelectField'
+import { Stay } from './LiveStayPage'
+import { vnd } from '../../lib'
+
+export default function LiveReceptionPage() {
+  const user = useActor(), [params, setParams] = useSearchParams()
+  const selected = params.get('code') || ''
+  const [form, setForm] = useState({ code: '', name: '', phone: '', status: '', checkInFrom: '', checkInTo: '', branchId: '' })
+  const [filter, setFilter] = useState({ ...form, page: 1 })
+  const query = useQuery({ queryKey: ['operations', user.id, 'reception-list', filter], queryFn: () => Ops.staffList(Object.fromEntries(Object.entries(filter).filter(([, value]) => value !== ''))) })
+  const branches = useQuery({ queryKey: ['registration-branches'], queryFn: RoleRequestsApi.branches, enabled: user.role === 'admin' })
+  return <div className="op-page"><header><h1>Đơn đặt phòng</h1><p>Tìm khách, chọn đơn và xử lý lưu trú trong cùng một nơi.</p><div className="op-actions">{user.role === 'receptionist' && <Link className="btn primary" to="/dashboard/walk-in">Đặt phòng tại quầy</Link>}<Link className="btn" to="/dashboard/refunds">Khoản hoàn chờ chi trả</Link></div></header>
+    <form className="card op-form" onSubmit={e => { e.preventDefault(); if (JSON.stringify(filter) === JSON.stringify({ ...form, page: 1 })) query.refetch(); else setFilter({ ...form, page: 1 }) }}>
+      <div className="op-grid"><label>Mã đơn<input value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} /></label>
+      <label>Tên khách<input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
+      <label>Điện thoại<input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></label>
+      <label>Trạng thái<SelectField value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}><option value="">Tất cả</option>{['PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED', 'NO_SHOW'].map(s => <option key={s} value={s}>{STATUS[s]}</option>)}</SelectField></label>
+      <label>Nhận từ ngày<DateField value={form.checkInFrom} onChange={e => setForm({ ...form, checkInFrom: e.target.value })} /></label>
+      <label>Nhận đến ngày<DateField min={form.checkInFrom} value={form.checkInTo} onChange={e => setForm({ ...form, checkInTo: e.target.value })} /></label>
+      {user.role === 'admin' && <label>Chi nhánh<SelectField value={form.branchId} onChange={e => setForm({ ...form, branchId: e.target.value })}><option value="">Toàn hệ thống</option>{branches.data?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField></label>}</div>
+      <button className="btn primary" disabled={query.isFetching}>Tìm đơn</button>
+    </form><State pending={query.isPending} error={query.error} retry={() => query.refetch()} /><State error={branches.error} retry={() => branches.refetch()} />
+    <div className="op-grid">{query.data?.items.map(item => <article className="card" key={item.reservation.code}><Badge value={item.reservation.status} /><h2>{item.guest?.fullName || item.customer.fullName}</h2><p>{item.reservation.branchName}</p><p>{item.reservation.checkIn} → {item.reservation.checkOut}</p><p>{item.roomTypes.map(t => t.name + ' × ' + t.quantity).join(', ')}</p>
+      <p className="op-note">{item.reservation.code}</p><p>{vnd(item.reservation.totalAmount)}</p><button className="btn" onClick={() => setParams({ code: item.reservation.code })}>Mở đơn</button></article>)}</div>
+    {query.data && !query.data.items.length && <div className="card">Không có đơn phù hợp bộ lọc.</div>}
+    {query.data && <Pager page={filter.page} size={query.data.pageSize} total={query.data.total} busy={query.isFetching} onPage={page => setFilter({ ...filter, page })} />}
+    {selected && <StaffReservation key={selected} code={selected} />}
+  </div>
+}
+function StaffReservation({ code }: { code: string }) {
+  const user = useActor()
+  const query = useQuery({ queryKey: ['operations', user.id, 'staff-detail', code], queryFn: () => Ops.staffDetail(code) })
+  const data = query.data, d = data?.detail
+  return <section className="op-page"><div className="op-actions"><h2>Chi tiết đơn</h2><button className="btn" disabled={query.isFetching} onClick={() => query.refetch()}>Làm mới đơn</button></div><State pending={query.isPending} error={query.error} retry={() => query.refetch()} />
+    {data && d && <><section className="card"><Badge value={d.reservation.status} /><h3>{d.guest.fullName}</h3><p className="op-note">{code}</p><p>{d.guest.phone} · {d.guest.email || 'Không có email'}</p><p>{d.reservation.branchName} · {d.reservation.checkIn} → {d.reservation.checkOut}</p>
+      <p>{d.rooms.map(r => r.name + ' × ' + r.quantity).join(', ')}</p><p className="op-note">{d.specialRequests}</p>
+      <dl className="op-money"><div><dt>Tổng tiền</dt><dd>{vnd(d.reservation.totalAmount)}</dd></div><div><dt>Đã thu</dt><dd>{vnd(d.reservation.paidAmount)}</dd></div><div><dt>Đã hoàn</dt><dd>{vnd(d.reservation.refundedAmount)}</dd></div></dl>
+      <p>Phòng đã gán: {d.assignments.filter(a => !a.releasedAt).map(a => a.roomNumber).join(', ') || 'Chưa gán'}</p>
+      {d.payments.map(p => <p key={p.id}>Giao dịch #{p.id} · {p.method} · {p.status} · {vnd(p.amount)}</p>)}
+      {d.refunds.map(r => <p key={r.id}>Hoàn #{r.id} · {r.status} · {vnd(r.amount)}</p>)}
+    </section>
+    {!data.readOnly && <EditContact key={data.version} code={code} data={data} />}
+    {data.collection && <CounterCollection key={data.version + ':' + d.reservation.paidAmount + ':' + d.refunds.length} code={code} options={data.collection} />}
+    <ReservationActions code={code} detail={d} staff />
+    {d.reservation.status === 'NO_SHOW' && <Restore code={code} />}
+    {d.reservation.status === 'CHECKED_IN' && <StayServices reservationId={d.reservation.reservationId} />}
+    <Stay code={code} />
+    </>}
+  </section>
+}
+function EditContact({ code, data }: { code: string; data: StaffDetail }) {
+  const [guest, setGuest] = useState({ fullName: data.detail.guest.fullName, phone: data.detail.guest.phone || '', email: data.detail.guest.email || '' })
+  const [note, setNote] = useState(data.detail.specialRequests || '')
+  const contact = useCommand(() => Ops.contact(code, data.version, guest))
+  const notes = useCommand(() => Ops.notes(code, data.version, note))
+  const busy = contact.isPending || notes.isPending
+  return <details className="card"><summary>Chỉnh sửa liên hệ và ghi chú</summary><div className="op-split">
+    <form className="op-form" onSubmit={e => { e.preventDefault(); if (!busy) contact.mutate(undefined) }}><fieldset disabled={busy}>
+      <label>Người ở<input required maxLength={160} value={guest.fullName} onChange={e => setGuest({ ...guest, fullName: e.target.value })} /></label><label>Email liên hệ<input type="email" maxLength={254} value={guest.email} onChange={e => setGuest({ ...guest, email: e.target.value })} /></label><label>Điện thoại liên hệ<input required maxLength={25} value={guest.phone} onChange={e => setGuest({ ...guest, phone: e.target.value })} /></label></fieldset>
+      <button className="btn" disabled={busy}>Lưu liên hệ</button><Result command={contact} /></form>
+    <form className="op-form" onSubmit={e => { e.preventDefault(); if (!busy) notes.mutate(undefined) }}><label>Yêu cầu / ghi chú<textarea aria-label="Yêu cầu / ghi chú" rows={5} maxLength={1000} value={note} disabled={busy} onChange={e => setNote(e.target.value)} /></label><button className="btn" disabled={busy}>Lưu ghi chú</button><Result command={notes} /></form>
+  </div></details>
+}
+function CounterCollection({ code, options }: { code: string; options: NonNullable<StaffDetail['collection']> }) {
+  const [amount, setAmount] = useState(options.maximumAmount), [received, setReceived] = useState(false)
+  const [businessKey] = useState(() => 'counter:' + crypto.randomUUID())
+  const command = useCommand(() => post('/v1/reception/reservations/' + encodeURIComponent(code) + '/payments', { amount, method: 'CASH', businessKey, received, independentObligation: true }))
+  return <details className="card"><summary>Ghi nhận tiền mặt tại quầy</summary><form className="op-form" onSubmit={e => { e.preventDefault(); if (received && !command.isPending && !command.isSuccess) command.mutate(undefined) }}>
+    <p>Khoảng có thể thu: {vnd(options.minimumAmount)} – {vnd(options.maximumAmount)}. Chỉ ghi nhận khi đã nhận tiền thực tế.</p>
+    <fieldset disabled={command.isPending || command.isSuccess}><label>Số tiền đã nhận<input type="number" required min={options.minimumAmount} max={options.maximumAmount} step="0.01" value={amount} onChange={e => setAmount(+e.target.value)} /></label>
+    <label><span><input type="checkbox" checked={received} onChange={e => setReceived(e.target.checked)} /> Đã nhận đủ {vnd(amount)} tiền mặt từ khách</span></label></fieldset>
+    <button className="btn primary" disabled={!received || command.isPending || command.isSuccess}>Ghi nhận tiền đã thu</button><Result command={command} message="Đã ghi nhận tiền mặt." /></form></details>
+}
+function Restore({ code }: { code: string }) {
+  const [reason, setReason] = useState('')
+  const command = useCommand(() => post('/v1/reception/reservations/' + encodeURIComponent(code) + '/no-show/restore', { reason }))
+  return <form className="card op-form" onSubmit={e => { e.preventDefault(); if (!command.isPending && confirm('Khôi phục đơn không đến này?')) command.mutate(undefined) }}><h3>Khôi phục đơn không đến</h3><label>Lý do khôi phục<textarea aria-label="Lý do khôi phục" required value={reason} disabled={command.isPending} onChange={e => setReason(e.target.value)} /></label><button className="btn" disabled={!reason.trim() || command.isPending}>Khôi phục đơn</button><Result command={command} /></form>
+}

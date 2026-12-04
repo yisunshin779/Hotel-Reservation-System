@@ -1,3 +1,10 @@
+import ReservationActions from '../components/ReservationActions'
+import ReservationSupport from '../components/ReservationSupport'
+import ReservationReview from '../components/ReservationReview'
+import { Ops, download } from '../api/operations'
+import { api } from '../api/client'
+import { Result } from '../components/OperationsUI'
+import { useCommand } from '../lib/operations'
 import SelectField from '../components/controls/SelectField'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
@@ -26,7 +33,7 @@ function PaymentDetails({ id }: { id: string }) {
   const client = useQueryClient()
   const key = ['live-payment', user?.id, id]
   const q = useQuery({ queryKey: key, queryFn: () => LiveApi.payment(id), refetchInterval: 10000 })
-  const detail = useQuery({ queryKey: ['booking-detail', user?.id, id], queryFn: () => LiveApi.bookingDetail(id), enabled: !!q.data })
+  const detail = useQuery({ queryKey: ['booking-detail', user?.id, id], queryFn: () => Ops.detail(id), enabled: !!q.data })
   const [method, setMethod] = useState<'TRANSFER' | 'CASH'>('TRANSFER')
   const routeState = useLocation().state as { plan?: string } | null
   const [plan, setPlan] = useState<'FULL' | 'DEPOSIT'>(routeState?.plan === 'DEPOSIT' ? 'DEPOSIT' : 'FULL')
@@ -39,6 +46,8 @@ function PaymentDetails({ id }: { id: string }) {
     onSuccess: data => client.setQueryData(key, data),
     onError: () => client.invalidateQueries({ queryKey: key }),
   })
+  const invoice = useCommand(async () => (await api.get('/v1/bookings/mine/' + encodeURIComponent(id) + '/invoice/export', { responseType: 'blob' })).data as Blob,
+    blob => download(blob, 'hoa-don-' + id + '.html'))
   if (q.isLoading) return <p role="status">Đang tải thông tin thanh toán...</p>
   if (q.error) return <div className="card"><p className="err" role="alert">{q.error.message}</p><button className="btn" onClick={() => q.refetch()}>Thử lại</button><Link className="btn" to="/my-bookings">Tra cứu mã khác</Link></div>
   const r = q.data
@@ -50,7 +59,7 @@ function PaymentDetails({ id }: { id: string }) {
   const amount = plan === 'DEPOSIT' ? r.depositAmount : r.totalAmount
   const status = expired ? 'Hết hạn giữ phòng' : STATUS[r.reservationStatus] ?? r.reservationStatus
   const reference = Number.isSafeInteger(r.reservationId) && r.reservationId > 0 ? transferReference(r.reservationId) : ''
-  return <div className="payment-page">
+  return <div className="payment-page op-page">
     <nav className="crumbs" aria-label="Đường dẫn"><Link to="/">Trang chủ</Link><span aria-hidden="true"> / </span><Link to="/my-bookings">Đặt phòng</Link><span aria-hidden="true"> / </span><span>Thanh toán</span></nav>
     <header className="payment-page-heading"><div><span className="payment-eyebrow">HOÀN TẤT KỲ NGHỈ CỦA BẠN</span><h1>Thanh toán đặt phòng</h1><p>Thông tin rõ ràng, thao tác dễ dàng.</p></div><span className="payment-status">{status}</span></header>
     {detail.data && <section className="card"><h2>{detail.data.reservation.branchName}</h2>
@@ -86,8 +95,12 @@ function PaymentDetails({ id }: { id: string }) {
         {payable && <div className="payment-total-due"><dt>{plan === 'DEPOSIT' ? 'Đặt cọc lần này' : 'Thanh toán lần này'}</dt><dd>{vnd(amount)}</dd></div>}
       </dl>
       <button className="btn payment-refresh" disabled={q.isFetching || update.isPending} onClick={() => q.refetch()}>{q.isFetching ? 'Đang kiểm tra...' : 'Kiểm tra trạng thái thanh toán'}</button><p className="payment-refresh-note">Trạng thái cập nhật mỗi 10 giây. Kiểm tra trạng thái không tự xác nhận đã nhận tiền.</p>
-      {r.reservationStatus === 'PENDING_PAYMENT' && r.paidAmount === 0 && <button className="payment-cancel" disabled={update.isPending || q.isFetching} onClick={() => { if (confirm('Chỉ hủy nếu bạn chưa chuyển tiền. Xác nhận hủy giữ phòng?')) update.mutate('cancel') }}>Hủy giữ phòng</button>}
       <Link className="payment-help" to="/branches">Liên hệ chi nhánh để được hỗ trợ</Link>
     </aside></div>
+    {detail.data && <><ReservationActions code={id} detail={detail.data} />
+      {detail.data.actions.includes('INVOICE') && <section className="card"><h2>Hóa đơn kỳ nghỉ</h2><button className="btn" disabled={invoice.isPending} onClick={() => invoice.mutate(undefined)}>Tải hóa đơn</button><Result command={invoice} message="Đã tải hóa đơn." /></section>}
+      {detail.data.reservation.status === 'CHECKED_OUT' && <ReservationReview code={id} detail={detail.data} />}
+      <ReservationSupport code={id} />
+    </>}
   </div>
 }

@@ -1,3 +1,6 @@
+import { lazy, Suspense } from 'react'
+import LiveRoomsPage from './pages/LiveRoomsPage'
+import LiveRoomDetailPage from './pages/LiveRoomDetailPage'
 import LiveBookingPage from './pages/LiveBookingPage'
 import { BACKEND_ENABLED } from './api/backend'
 import LiveSearchPage from './pages/LiveSearchPage'
@@ -5,7 +8,6 @@ import LivePaymentPage from './pages/LivePaymentPage'
 import LiveMyBookingsPage from './pages/LiveMyBookingsPage'
 import LiveReportsPage from './pages/dashboard/LiveReportsPage'
 import LiveHousekeepingPage from './pages/dashboard/LiveHousekeepingPage'
-import LiveStayPage from './pages/dashboard/LiveStayPage'
 import { useAuth } from './store/auth'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import PublicLayout from './layouts/PublicLayout'
@@ -38,17 +40,27 @@ import ReviewsPage from './pages/dashboard/ReviewsPage'
 import OverviewPage from './pages/dashboard/OverviewPage'
 import AccountsPage from './pages/dashboard/AccountsPage'
 
+const LiveReceptionPage = lazy(() => import('./pages/dashboard/LiveReceptionPage'))
+const LiveSupportPage = lazy(() => import('./pages/dashboard/LiveSupportPage'))
+const LiveRefundsPage = lazy(() => import('./pages/dashboard/LiveRefundsPage'))
+const LiveWalkInPage = lazy(() => import('./pages/dashboard/LiveWalkInPage'))
+const LiveCataloguePage = lazy(() => import('./pages/dashboard/LiveCataloguePage'))
+const LiveMaintenancePage = lazy(() => import('./pages/dashboard/LiveMaintenancePage'))
+const LivePricingPage = lazy(() => import('./pages/dashboard/LivePricingPage'))
+const LiveBranchesPage = lazy(() => import('./pages/dashboard/LiveBranchesPage'))
+const LiveServicesPage = lazy(() => import('./pages/dashboard/LiveServicesPage'))
+
 export default function App() {
   const role = useAuth(s => s.user?.role)
   const location = useLocation()
   return (
-    <Routes>
+    <Suspense fallback={<p role="status">Đang tải giao diện…</p>}><Routes>
       <Route element={<PublicLayout />}>
         <Route index element={<HomePage />} />
         <Route path="about" element={<AboutPage />} />
         <Route path="branches" element={<BranchesPage />} />
-        <Route path="rooms" element={<RoomsPage />} />
-        <Route path="rooms/:id" element={<RoomDetailPage />} />
+        <Route path="rooms" element={BACKEND_ENABLED ? <LiveRoomsPage /> : <RoomsPage />} />
+        <Route path="rooms/:id" element={BACKEND_ENABLED ? <LiveRoomDetailPage /> : <RoomDetailPage />} />
         <Route path="search" element={BACKEND_ENABLED ? <LiveSearchPage /> : <SearchPage />} />
         <Route path="guide" element={<GuestGuidePage />} />
         <Route path="amenities" element={<AmenitiesPage />} />
@@ -74,23 +86,36 @@ export default function App() {
 
       <Route element={<RequireRole roles={['receptionist', 'manager', 'admin', 'housekeeping']} />}>
         <Route path="dashboard" element={<DashboardLayout />}>
-          <Route index element={BACKEND_ENABLED ? (role === 'housekeeping' ? <LiveHousekeepingPage /> : role === 'receptionist' ? <LiveStayPage /> : <LiveReportsPage />) : <OverviewPage />} />
-          <Route path="rooms" element={BACKEND_ENABLED ? <div className="card">Chức năng này chưa sẵn sàng. Vui lòng liên hệ khách sạn để được hỗ trợ.</div> : <RoomMapPage />} />
-          <Route path="housekeeping" element={BACKEND_ENABLED ? <LiveHousekeepingPage /> : <HousekeepingPage />} />
-          <Route path="reservations" element={BACKEND_ENABLED ? <LiveStayPage /> : <ReservationsPage />} />
-
-          <Route element={<RequireRole roles={['manager', 'admin']} />}>
+          <Route index element={BACKEND_ENABLED ? (role === 'housekeeping' ? <LiveHousekeepingPage /> : role === 'receptionist' ? <LiveReceptionPage /> : <LiveReportsPage />) : <OverviewPage />} />
+          <Route element={<RequireRole roles={BACKEND_ENABLED ? ['manager', 'admin'] : ['manager', 'admin', 'receptionist']} />}>
+            <Route path="rooms" element={BACKEND_ENABLED ? <LiveCataloguePage /> : <RoomMapPage />} />
             <Route path="reports" element={BACKEND_ENABLED ? <LiveReportsPage /> : <ReportsPage />} />
-            <Route path="pricing" element={BACKEND_ENABLED ? <div className="card">Chức năng này chưa sẵn sàng. Vui lòng liên hệ khách sạn để được hỗ trợ.</div> : <PricingPage />} />
             <Route path="reviews" element={<ReviewsPage />} />
           </Route>
+          <Route element={<RequireRole roles={BACKEND_ENABLED ? ['housekeeping', 'receptionist'] : ['housekeeping', 'receptionist', 'admin', 'manager']} />}>
+            <Route path="housekeeping" element={BACKEND_ENABLED ? <LiveHousekeepingPage /> : <HousekeepingPage />} />
+          </Route>
+          <Route element={<RequireRole roles={BACKEND_ENABLED ? ['receptionist', 'admin'] : ['receptionist', 'admin', 'manager']} />}>
+            <Route path="reservations" element={BACKEND_ENABLED ? <LiveReceptionPage /> : <ReservationsPage />} />
+            <Route path="maintenance" element={<LiveMaintenancePage />} />
+            <Route path="refunds" element={<LiveRefundsPage />} />
+          </Route>
+          <Route element={<RequireRole roles={['receptionist']} />}>
+            <Route path="support" element={<LiveSupportPage />} />
+            <Route path="walk-in" element={<LiveWalkInPage />} />
+          </Route>
+          <Route element={<RequireRole roles={BACKEND_ENABLED ? ['admin'] : ['admin', 'manager']} />}>
+            <Route path="pricing" element={BACKEND_ENABLED ? <LivePricingPage /> : <PricingPage />} />
+          </Route>
           <Route element={<RequireRole roles={['admin']} />}>
+            <Route path="branches" element={<LiveBranchesPage />} />
+            <Route path="services" element={<LiveServicesPage />} />
             <Route path="accounts" element={<AccountsPage />} />
           </Route>
         </Route>
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    </Routes></Suspense>
   )
 }
