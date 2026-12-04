@@ -1,3 +1,4 @@
+import SelectField from './controls/SelectField'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { StayApi } from '../api/hotel'
@@ -80,10 +81,10 @@ export default function StayDialog({ id, onClose }: { id: string; onClose: () =>
               <b>Phòng {no}</b>
               {inHouse && (
                 <span className="no-print sd-move">
-                  <select value={target[no] ?? ''} onChange={(e) => setTarget({ ...target, [no]: e.target.value })}>
+                  <SelectField value={target[no] ?? ''} onChange={(e) => setTarget({ ...target, [no]: e.target.value })}>
                     <option value="">Đổi sang phòng...</option>
                     {free.data?.map((x) => <option key={x.roomId} value={x.roomNumber}>{x.roomNumber}</option>)}
-                  </select>
+                  </SelectField>
                   <button
                     className="btn"
                     disabled={!target[no] || move.isPending}
@@ -114,10 +115,10 @@ export default function StayDialog({ id, onClose }: { id: string; onClose: () =>
           ))}
           {inHouse && (
             <div className="sd-add no-print">
-              <select value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
+              <SelectField value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
                 <option value="">Chọn dịch vụ...</option>
                 {catalog.data?.map((s) => <option key={s.serviceId} value={s.serviceId}>{s.name} – {vnd(s.price)}</option>)}
-              </select>
+              </SelectField>
               <input type="number" min={1} value={qty} onChange={(e) => setQty(+e.target.value)} style={{ width: 80 }} />
               <button className="btn primary" disabled={!serviceId || qty < 1 || add.isPending} onClick={() => add.mutate()}>
                 {add.isPending ? 'Đang ghi...' : 'Thêm dịch vụ'}

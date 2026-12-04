@@ -1,3 +1,6 @@
+import TimeField from '../components/controls/TimeField'
+import SelectField from '../components/controls/SelectField'
+import DateField from '../components/controls/DateField'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { BACKEND_ENABLED } from '../api/backend'
@@ -43,10 +46,10 @@ export default function AmenityBookingPage() {
     <PageHead title={`Đặt lịch ${item.name}`} sub="Chọn thời gian mong muốn để gửi yêu cầu."
       crumbs={[{ to: '/amenities', label: 'Dịch vụ tiện ích' }, { to: `/amenities/${id}`, label: item.name }, { label: 'Đặt lịch' }]} />
     <div className="amenity-book-layout"><form className="panel amenity-book-form" onSubmit={submit}>
-      {BACKEND_ENABLED && <label>Chi nhánh<select required value={branchId} onChange={e => setBranchId(e.target.value)}><option value="">Chọn chi nhánh</option>{branches.data?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
+      {BACKEND_ENABLED && <label>Chi nhánh<SelectField required value={branchId} onChange={e => setBranchId(e.target.value)}><option value="">Chọn chi nhánh</option>{branches.data?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField></label>}
       {branches.error && <p className="err" role="alert">{branches.error.message}</p>}
-      <label>Ngày sử dụng<input type="date" required min={localDate()} value={date} onChange={(event) => setDate(event.target.value)} /></label>
-      <label>Giờ dự kiến<input type="time" required value={time} onChange={(event) => setTime(event.target.value)} /></label>
+      <label>Ngày sử dụng<DateField required min={localDate()} value={date} onChange={(event) => setDate(event.target.value)} /></label>
+      <label>Giờ dự kiến<TimeField required value={time} onChange={(event) => setTime(event.target.value)} /></label>
       <label>Số người<input type="number" required min={1} max={20} value={guests} onChange={(event) => setGuests(Number(event.target.value))} /></label>
       <label>Ghi chú cho chi nhánh<textarea rows={4} maxLength={300} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ví dụ: cần bàn cho trẻ em" /></label>
       {error && <p className="err" role="alert">{error}</p>}

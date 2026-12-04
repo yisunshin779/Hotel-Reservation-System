@@ -1,11 +1,14 @@
+import { useAuth } from '../../store/auth'
+import { BACKEND_ENABLED } from '../../api/backend'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ReviewApi } from '../../api/hotel'
 import Stars from '../../components/Stars'
 
 export default function ReviewsPage() {
+  const user = useAuth(state => state.user)
   const [filter, setFilter] = useState(0) // 0 = tất cả
-  const q = useQuery({ queryKey: ['reviews'], queryFn: ReviewApi.list })
+  const q = useQuery({ queryKey: ['reviews', user?.id], queryFn: ReviewApi.list })
 
   const all = q.data ?? []
   const avg = all.length ? all.reduce((s, r) => s + r.rating, 0) / all.length : 0
@@ -15,6 +18,7 @@ export default function ReviewsPage() {
   return (
     <>
       <h1>Đánh giá của khách</h1>
+      {BACKEND_ENABLED && <p className="mut">200 đánh giá gần nhất từ các kỳ nghỉ đã hoàn thành, trong phạm vi chi nhánh bạn quản lý.</p>}
       {q.isLoading && <p>Đang tải...</p>}
       {q.error && <p className="err">{(q.error as Error).message}</p>}
 
@@ -57,6 +61,7 @@ export default function ReviewsPage() {
             <b>{r.guestName}</b>
             <Stars value={r.rating} size={15} />
             <span className="mut">Phòng {r.roomTypeName} · {r.code}</span>
+            {r.branchName && <span className="tag">{r.branchName}</span>}
             <small className="mut" style={{ marginLeft: 'auto' }}>{new Date(r.at).toLocaleDateString('vi-VN')}</small>
           </div>
           {r.comment ? <p>{r.comment}</p> : <p className="mut">(Không có nhận xét)</p>}

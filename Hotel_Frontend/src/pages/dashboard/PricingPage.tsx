@@ -1,3 +1,4 @@
+import DateField from '../../components/controls/DateField'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -65,7 +66,7 @@ export default function PricingPage() {
           </label>
           <label>
             Hạn dùng đến hết ngày
-            <input type="date" min={today()} value={form.validTo} onChange={(e) => setForm({ ...form, validTo: e.target.value })} />
+            <DateField min={today()} value={form.validTo} onChange={(e) => setForm({ ...form, validTo: e.target.value })} />
           </label>
           {create.error && <p className="err">{(create.error as Error).message}</p>}
           <button className="btn primary" disabled={create.isPending || !codeOk || !percentOk || !dateOk}>

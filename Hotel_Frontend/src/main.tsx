@@ -12,6 +12,7 @@ import './i18n'
 import './motion.css'
 import App from './App.tsx'
 import './dashboard.css'
+import './components/controls/fields.css'
 
 const queryClient = new QueryClient()
 

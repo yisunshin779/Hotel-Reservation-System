@@ -658,6 +658,10 @@ const saveReviews = (list: Review[]) => localStorage.setItem(REVIEW_KEY, JSON.st
 
 export const ReviewApi = {
   async create(reservationId: string, rating: number, comment: string): Promise<void> {
+    if (!USE_MOCK_AUTH) {
+      await api.post('/v1/reviews/reservations/' + encodeURIComponent(reservationId), { rating, comment })
+      return
+    }
     if (USE_MOCK) {
       await wait(350)
       if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new Error('Vui lòng chọn số sao từ 1 đến 5.')
@@ -687,7 +691,12 @@ export const ReviewApi = {
     await api.post(`/reservations/${reservationId}/review`, { rating, comment })
   },
 
+  async mine(): Promise<Review[]> {
+    return (await api.get('/v1/reviews/mine')).data
+  },
+
   async list(): Promise<Review[]> {
+    if (!USE_MOCK_AUTH) return (await api.get('/v1/reviews')).data
     if (USE_MOCK) return loadReviews()
     return (await api.get('/reviews')).data
   },

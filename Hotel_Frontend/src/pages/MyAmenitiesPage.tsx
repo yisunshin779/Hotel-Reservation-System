@@ -1,3 +1,4 @@
+import SelectField from '../components/controls/SelectField'
 import { useLocation, Link } from 'react-router-dom'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -46,7 +47,7 @@ export default function MyAmenitiesPage() {
     <HistoryNav />
     {created && <p className="ok-msg" role="status">{BACKEND_ENABLED ? 'Đã lưu yêu cầu đặt lịch vào tài khoản. Đang chờ chi nhánh xác nhận.' : 'Đã lưu yêu cầu đặt lịch trên trình duyệt. Khách sạn chưa xác nhận lịch này.'}</p>}
     <form className="card history-filters service-history-filters" onSubmit={e => { e.preventDefault(); setFilter({ ...filter, page: 0, search: search.trim() }) }}>
-      <label>Tìm lịch dịch vụ<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Mã đơn, chi nhánh hoặc mã dịch vụ" /></label><label>Trạng thái<select value={filter.status} onChange={e => setFilter({ ...filter, page: 0, status: e.target.value })}><option value="ALL">Tất cả lịch</option>{Object.entries(SERVICE_STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label><button className="btn primary">Tìm kiếm</button>
+      <label>Tìm lịch dịch vụ<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Mã đơn, chi nhánh hoặc mã dịch vụ" /></label><label>Trạng thái<SelectField value={filter.status} onChange={e => setFilter({ ...filter, page: 0, status: e.target.value })}><option value="ALL">Tất cả lịch</option>{Object.entries(SERVICE_STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField></label><button className="btn primary">Tìm kiếm</button>
     </form>
     {BACKEND_ENABLED && <div className="history-list-heading"><span>{q.data ? q.data.total + ' lịch khớp bộ lọc' : 'Lịch dịch vụ trong tài khoản'}</span><button className="btn" disabled={q.isFetching} onClick={() => q.refetch()}>Làm mới</button></div>}
     {q.isLoading && BACKEND_ENABLED && <p role="status">Đang tải lịch dịch vụ...</p>}

@@ -6,7 +6,7 @@ import LiveReportsPage from './pages/dashboard/LiveReportsPage'
 import LiveHousekeepingPage from './pages/dashboard/LiveHousekeepingPage'
 import LiveStayPage from './pages/dashboard/LiveStayPage'
 import { useAuth } from './store/auth'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import PublicLayout from './layouts/PublicLayout'
 import DashboardLayout from './layouts/DashboardLayout'
 import RequireRole from './components/RequireRole'
@@ -39,6 +39,7 @@ import AccountsPage from './pages/dashboard/AccountsPage'
 
 export default function App() {
   const role = useAuth(s => s.user?.role)
+  const location = useLocation()
   return (
     <Routes>
       <Route element={<PublicLayout />}>
@@ -63,7 +64,8 @@ export default function App() {
         <Route element={<RequireRole roles={['guest']} />}>
           <Route path="book" element={BACKEND_ENABLED ? <Navigate to="/search" replace /> : <BookingPage />} />
           <Route path="pay/:id" element={BACKEND_ENABLED ? <LivePaymentPage /> : <PaymentPage />} />
-          <Route path="my-bookings" element={BACKEND_ENABLED ? <LiveMyBookingsPage /> : <MyBookingsPage />} />
+          <Route path="my-bookings" element={BACKEND_ENABLED ? (location.search === '?status=CHECKED_OUT' ? <Navigate to="/feedback" replace /> : <LiveMyBookingsPage key={location.search} />) : <MyBookingsPage />} />
+          <Route path="feedback" element={BACKEND_ENABLED ? <LiveMyBookingsPage key="feedback" feedbackOnly /> : <Navigate to="/my-bookings" replace />} />
           <Route path="amenities/:id/book" element={<AmenityBookingPage />} />
           <Route path="my-amenities" element={<MyAmenitiesPage />} />
         </Route>
@@ -79,7 +81,7 @@ export default function App() {
           <Route element={<RequireRole roles={['manager', 'admin']} />}>
             <Route path="reports" element={BACKEND_ENABLED ? <LiveReportsPage /> : <ReportsPage />} />
             <Route path="pricing" element={BACKEND_ENABLED ? <div className="card">Chức năng này chưa sẵn sàng. Vui lòng liên hệ khách sạn để được hỗ trợ.</div> : <PricingPage />} />
-            <Route path="reviews" element={BACKEND_ENABLED ? <div className="card">Chức năng này chưa sẵn sàng. Vui lòng liên hệ khách sạn để được hỗ trợ.</div> : <ReviewsPage />} />
+            <Route path="reviews" element={<ReviewsPage />} />
           </Route>
           <Route element={<RequireRole roles={['admin']} />}>
             <Route path="accounts" element={<AccountsPage />} />

@@ -141,6 +141,7 @@ export interface ServiceCharge {
 }
 
 export interface Review {
+  branchName?: string
   id: string
   reservationId: string
   code: string

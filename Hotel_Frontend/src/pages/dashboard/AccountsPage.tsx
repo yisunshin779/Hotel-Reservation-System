@@ -1,3 +1,4 @@
+import SelectField from '../../components/controls/SelectField'
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AdminAccountsApi, USE_MOCK_AUTH } from '../../api/hotel'
@@ -90,7 +91,7 @@ export default function AccountsPage() {
             <td><b>{account.hoTen}</b><br /><small className="mut">{account.email}</small></td>
             <td>{account.soDienThoai || '—'}<br /><small className="mut">{account.authProvider}</small></td>
             <td>
-              <>{account.hotelRole ? <><b>{hotelRoleLabel(account.hotelRole)}</b>{account.branchId != null && <small className="mut" style={{ display: 'block' }}>Chi nhánh #{account.branchId}</small>}</> : <select aria-label={`Vai trò của ${account.hoTen}`} value={account.vaiTro}
+              <>{account.hotelRole ? <><b>{hotelRoleLabel(account.hotelRole)}</b>{account.branchId != null && <small className="mut" style={{ display: 'block' }}>Chi nhánh #{account.branchId}</small>}</> : <SelectField aria-label={`Vai trò của ${account.hoTen}`} value={account.vaiTro}
                 disabled={isSelf || rowPending || account.vaiTro === 'ROLE_APPLICANT'}
                 onChange={(event) => {
                   const value = event.target.value
@@ -100,10 +101,10 @@ export default function AccountsPage() {
                 }}>
                 {!ROLES.some((role) => role.value === account.vaiTro) && <option value={account.vaiTro}>{roleLabel(account.vaiTro)}</option>}
                 {ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
-              </select>}</>
+              </SelectField>}</>
             </td>
             <td>
-              <select aria-label={`Trạng thái của ${account.hoTen}`} value={account.trangThai}
+              <SelectField aria-label={`Trạng thái của ${account.hoTen}`} value={account.trangThai}
                 disabled={isSelf || rowPending}
                 onChange={(event) => {
                   const value = event.target.value
@@ -113,7 +114,7 @@ export default function AccountsPage() {
                 }}>
                 {!STATUSES.some((status) => status.value === account.trangThai) && <option value={account.trangThai}>{statusLabel(account.trangThai)}</option>}
                 {STATUSES.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}
-              </select>
+              </SelectField>
             </td>
             <td>{new Date(account.thoiGianTao).toLocaleDateString('vi-VN')}</td>
           </tr>

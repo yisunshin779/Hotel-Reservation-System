@@ -38,6 +38,7 @@ export default function PublicLayout() {
           <Dropdown label="Chuyến đi của bạn">
             <Link to="/guide"><b>Hướng dẫn & trợ giúp</b><small>Đặt phòng, thanh toán, lưu trú</small></Link>
             <Link to="/my-bookings"><b>Đơn của tôi</b><small>Quản lý đặt phòng và lịch dịch vụ</small></Link>
+            <Link to="/feedback"><b>Đánh giá kỳ nghỉ</b><small>Chấm sao và gửi nhận xét sau lưu trú</small></Link>
             <Link to="/branches"><b>Liên hệ chi nhánh</b><small>Địa chỉ và số điện thoại</small></Link>
           </Dropdown>
         </nav>

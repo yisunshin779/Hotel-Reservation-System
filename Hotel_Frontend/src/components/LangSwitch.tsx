@@ -1,9 +1,10 @@
+import SelectField from './controls/SelectField'
 import { useTranslation } from 'react-i18next'
 
 export default function LangSwitch() {
   const { i18n } = useTranslation()
   return (
-    <select
+    <SelectField
       style={{ width: 'auto' }}
       value={i18n.language}
       onChange={(e) => {
@@ -13,6 +14,6 @@ export default function LangSwitch() {
     >
       <option value="vi">VI</option>
       <option value="en">EN</option>
-    </select>
+    </SelectField>
   )
 }

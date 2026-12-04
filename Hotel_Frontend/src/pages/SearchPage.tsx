@@ -1,3 +1,5 @@
+import SelectField from '../components/controls/SelectField'
+import DateField from '../components/controls/DateField'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -68,18 +70,18 @@ export default function SearchPage() {
       <form className="search-card flat motion-search" onSubmit={handleSubmit}>
         <label>
           Chi nhánh
-          <select required value={p.branchId} onChange={(e) => update('branchId', e.target.value)}>
+          <SelectField required value={p.branchId} onChange={(e) => update('branchId', e.target.value)}>
             <option value="">-- Chọn chi nhánh --</option>
             {branches.data?.map((b) => <option key={b.branchId} value={b.branchId}>{b.name}</option>)}
-          </select>
+          </SelectField>
         </label>
         <label>
           Nhận phòng
-          <input type="date" min={today()} value={p.checkIn} onChange={(e) => update('checkIn', e.target.value)} />
+          <DateField min={today()} value={p.checkIn} onChange={(e) => update('checkIn', e.target.value)} />
         </label>
         <label>
           Trả phòng
-          <input type="date" min={p.checkIn} value={p.checkOut} onChange={(e) => update('checkOut', e.target.value)} />
+          <DateField min={p.checkIn} value={p.checkOut} onChange={(e) => update('checkOut', e.target.value)} />
         </label>
         <label>
           Người lớn

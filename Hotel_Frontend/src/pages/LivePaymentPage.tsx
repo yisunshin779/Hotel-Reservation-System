@@ -1,3 +1,4 @@
+import SelectField from '../components/controls/SelectField'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -57,9 +58,9 @@ function PaymentDetails({ id }: { id: string }) {
             <label className={method === 'TRANSFER' ? 'selected' : ''}><input type="radio" name="payment-method" value="TRANSFER" checked={method === 'TRANSFER'} onChange={() => { setMethod('TRANSFER'); update.reset() }} /><span><b>Chuyển khoản QR</b><small>Quét mã bằng ứng dụng ngân hàng</small></span><span className="payment-method-mark" aria-hidden="true">QR</span></label>
             <label className={method === 'CASH' ? 'selected' : ''}><input type="radio" name="payment-method" value="CASH" checked={method === 'CASH'} onChange={() => { setMethod('CASH'); update.reset() }} /><span><b>Tiền mặt tại khách sạn</b><small>Thanh toán với nhân viên lễ tân</small></span></label>
           </fieldset>
-          <label className="payment-plan">Mức thanh toán<select value={plan} onChange={e => setPlan(e.target.value as 'FULL' | 'DEPOSIT')}>
+          <label className="payment-plan">Mức thanh toán<SelectField value={plan} onChange={e => setPlan(e.target.value as 'FULL' | 'DEPOSIT')}>
             <option value="FULL">Thanh toán toàn bộ · {vnd(r.totalAmount)}</option><option value="DEPOSIT">Đặt cọc 30% · {vnd(r.depositAmount)}</option>
-          </select></label>
+          </SelectField></label>
         </section>
         {method === 'TRANSFER' ? <BankTransferCard account={TRANSFER_ACCOUNT} amount={amount} reference={reference} orderCode={r.code} secondsLeft={left} /> : <section className="card payment-cash"><h2>Hẹn gặp bạn tại Sứ Hotel</h2><p>Xác nhận đặt phòng và thanh toán {vnd(amount)} bằng tiền mặt tại khách sạn. Thao tác này chưa ghi nhận đã thu tiền.</p><button className="btn primary" disabled={update.isPending || q.isFetching} onClick={() => update.mutate('cash')}>{update.isPending ? 'Đang xác nhận...' : 'Xác nhận trả tiền tại khách sạn'}</button></section>}
       </> : <section className="card payment-result"><div className="payment-result-symbol" aria-hidden="true">{r.paidAmount > 0 ? '✓' : 'i'}</div><h2>{status}</h2>

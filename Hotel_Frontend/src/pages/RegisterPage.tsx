@@ -1,3 +1,4 @@
+import SelectField from '../components/controls/SelectField'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -94,10 +95,10 @@ export default function RegisterPage() {
           {f.phone && !phoneOk && <small className="err">Gồm 10 số, bắt đầu bằng 0.</small>}
         </label>
         {needsBranch && <label>Chi nhánh công tác
-          <select value={branchId} onChange={e => setBranchId(e.target.value)} required>
+          <SelectField value={branchId} onChange={e => setBranchId(e.target.value)} required>
             <option value="">Chọn chi nhánh</option>
             {(branches.data ?? []).map(b => <option key={b.id} value={b.id}>{b.name} — {b.city}</option>)}
-          </select>
+          </SelectField>
           {branches.isLoading && <small>Đang tải chi nhánh...</small>}
           {branches.error && <small className="err">{(branches.error as Error).message} <button type="button" className="btn" onClick={() => branches.refetch()}>Thử lại</button></small>}
         </label>}

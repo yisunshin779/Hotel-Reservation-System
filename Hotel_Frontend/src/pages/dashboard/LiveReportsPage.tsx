@@ -1,3 +1,5 @@
+import SelectField from '../../components/controls/SelectField'
+import DateField from '../../components/controls/DateField'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { LiveApi } from '../../api/backend'
@@ -45,14 +47,14 @@ export default function LiveReportsPage() {
   return <><h1>Báo cáo</h1><p className="mut">Số liệu theo phạm vi tài khoản của bạn. Tiền tệ: VND.</p>
     <div className="sub-tabs">{TYPES.map(t => <button className={'sub-tab ' + (type === t.id ? 'on' : '')} key={t.id} onClick={() => setType(t.id)}>{t.label}</button>)}</div>
     <div className="card grid">
-      <label>Từ ngày<input type="date" value={filter.from} onChange={e => setFilter({ ...filter, from: e.target.value })} /></label>
-      <label>Đến ngày<input type="date" value={filter.to} onChange={e => setFilter({ ...filter, to: e.target.value })} /></label>
-      <label>Chi nhánh<select value={filter.branchId ?? ''} onChange={e => setFilter({ ...filter, branchId: e.target.value ? +e.target.value : undefined })}>
+      <label>Từ ngày<DateField value={filter.from} onChange={e => setFilter({ ...filter, from: e.target.value })} /></label>
+      <label>Đến ngày<DateField value={filter.to} onChange={e => setFilter({ ...filter, to: e.target.value })} /></label>
+      <label>Chi nhánh<SelectField value={filter.branchId ?? ''} onChange={e => setFilter({ ...filter, branchId: e.target.value ? +e.target.value : undefined })}>
         <option value="">Tất cả trong phạm vi</option>{options.data?.branches.map(b => <option value={b.id} key={b.id}>{b.name}</option>)}
-      </select></label>
-      <label>Nhóm theo<select value={filter.groupBy} onChange={e => setFilter({ ...filter, groupBy: e.target.value as ReportFilter['groupBy'] })}>
+      </SelectField></label>
+      <label>Nhóm theo<SelectField value={filter.groupBy} onChange={e => setFilter({ ...filter, groupBy: e.target.value as ReportFilter['groupBy'] })}>
         <option value="DAY">Ngày</option><option value="WEEK">Tuần</option><option value="MONTH">Tháng</option>
-      </select></label>
+      </SelectField></label>
       <button className="btn primary" disabled={!valid || !q.data || !!q.error || q.isFetching || download.isPending} onClick={() => download.mutate()}>Xuất Excel</button>
     </div>
     {!valid && <p className="err">Chọn khoảng ngày hợp lệ.</p>}

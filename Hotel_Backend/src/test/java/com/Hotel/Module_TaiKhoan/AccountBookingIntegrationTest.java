@@ -1834,4 +1834,53 @@ class AccountBookingIntegrationTest {
         assertEquals("ROLE_APPLICANT",accounts.findById(id).orElseThrow().getVaiTro());
     }
 
+
+    @Test
+    void guestReviewsRequireCompletedOwnedStayAndManagerScope() throws Exception {
+        long[] branch=stayFixture("Review Branch",3);
+        long[] other=stayFixture("Other Review Branch",1);
+        String email="review-owner@example.test";
+        registerAndVerify(email); registerAndVerify("review-stranger@example.test");
+        String token=loginBearer(email), stranger=loginBearer("review-stranger@example.test");
+        LocalDate from=LocalDate.now().plusDays(12);
+        String code=canonical.hold(new BookingRequestDTO("hotel:"+branch[1],1,from,from.plusDays(1),"",2),email,UUID.randomUUID());
+        long id=jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?",Long.class,code);
+        String path="/api/v1/reviews/reservations/"+id;
+        String payload="{\"rating\":5,\"comment\":\"  Phong sach, nhan vien tot  \"}";
+        mvc.perform(post(path).contentType("application/json").content(payload)).andExpect(status().isForbidden());
+        mvc.perform(post(path).header("Authorization",stranger).contentType("application/json").content(payload))
+            .andExpect(status().isForbidden());
+        mvc.perform(post(path).header("Authorization",token).contentType("application/json").content(payload))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STAY_NOT_COMPLETED"));
+        jdbc.update("UPDATE hotel.reservations SET status='CHECKED_OUT' WHERE id=?",id);
+        mvc.perform(post(path).header("Authorization",token).contentType("application/json").content("{\"rating\":0}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post(path).header("Authorization",token).contentType("application/json")
+                .content("{\"rating\":5,\"comment\":\""+ "x".repeat(501)+"\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post(path).header("Authorization",token).contentType("application/json").content(payload))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.rating").value(5))
+            .andExpect(jsonPath("$.comment").value("Phong sach, nhan vien tot"));
+        mvc.perform(post(path).header("Authorization",token).contentType("application/json").content(payload))
+            .andExpect(status().isCreated());
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.reviews WHERE reservation_id=?",Integer.class,id));
+        mvc.perform(post(path).header("Authorization",token).contentType("application/json").content("{\"rating\":1}"))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_REVIEWED"));
+        mvc.perform(get("/api/v1/reviews/mine").header("Authorization",token))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].code").value(code));
+        mvc.perform(get("/api/v1/reviews/mine").header("Authorization",stranger))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/v1/reviews").header("Authorization",token)).andExpect(status().isForbidden());
+        long managerRole=role("MANAGER");
+        String hash=new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("fixture-only");
+        String manager=linkedBearer("review-manager@example.test",fixtureUser("review-manager@example.test",hash,managerRole,branch[0]));
+        String otherManager=linkedBearer("review-other-manager@example.test",fixtureUser("review-other-manager@example.test",hash,managerRole,other[0]));
+        mvc.perform(get("/api/v1/reviews").header("Authorization",manager))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get("/api/v1/reviews").header("Authorization",otherManager))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        var admin=account("review-admin@example.test","ROLE_ADMIN","DA_KICH_HOAT");
+        mvc.perform(get("/api/v1/reviews").header("Authorization",bearer(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.code=='"+code+"')]").exists());
+    }
 }

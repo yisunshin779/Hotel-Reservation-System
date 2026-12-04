@@ -1,3 +1,5 @@
+import SelectField from '../components/controls/SelectField'
+import DateField from '../components/controls/DateField'
 import { BACKEND_ENABLED } from '../api/backend'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
@@ -245,21 +247,21 @@ export default function RoomDetailPage() {
           ) : (
             <label>
               Chi nhánh
-              <select required value={p.branchId} onChange={(e) => update('branchId', e.target.value)}>
+              <SelectField required value={p.branchId} onChange={(e) => update('branchId', e.target.value)}>
                 <option value="">-- Chọn chi nhánh --</option>
                 {branches.data?.map((b) => <option key={b.branchId} value={b.branchId}>{b.name}</option>)}
-              </select>
+              </SelectField>
             </label>
           )}
 
           <div className="two">
             <label>
               Nhận phòng
-              <input type="date" min={today()} value={p.checkIn} onChange={(e) => update('checkIn', e.target.value)} />
+              <DateField min={today()} value={p.checkIn} onChange={(e) => update('checkIn', e.target.value)} />
             </label>
             <label>
               Trả phòng
-              <input type="date" min={p.checkIn} value={p.checkOut} onChange={(e) => update('checkOut', e.target.value)} />
+              <DateField min={p.checkIn} value={p.checkOut} onChange={(e) => update('checkOut', e.target.value)} />
             </label>
           </div>
           <div className="three">

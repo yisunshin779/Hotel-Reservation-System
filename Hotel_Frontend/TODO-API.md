@@ -35,7 +35,15 @@ Backend và frontend đều cần bản tích hợp này vì search DTO và prof
 - Đổi phòng: có API nhưng chưa có danh sách phòng đang gán cho đơn để chọn phòng cũ.
 - Hoàn tiền và điều chỉnh hóa đơn: có API; chưa có màn hình chọn giao dịch gốc/kiểm tra hoàn tiền. Trả phòng có dư tiền sẽ yêu cầu xử lý hoàn tiền trước.
 - Chưa nối Google Sign-In/link tài khoản Google (cần cấu hình client và widget).
-- Catalog phòng và chi nhánh giới thiệu vẫn là dữ liệu mẫu. Sơ đồ phòng, quản lý giá/khuyến mãi và đánh giá chỉ có luồng demo, tạm chặn trong chế độ backend để tránh báo thành công giả. Đặt lịch dịch vụ ở chế độ backend đã lưu theo tài khoản trong V14; hỗ trợ chọn chi nhánh, xem lịch sử và hủy yêu cầu đang chờ xác nhận. Lịch cũ trong trình duyệt hiển thị riêng, không tự nhận là lịch của khách sạn. Dịch vụ chưa có luồng thu tiền/đối soát, trạng thái thanh toán là NOT_REQUESTED. Chi tiết phòng chuyển CTA tới tìm phòng thật.
+- Catalog phòng và chi nhánh giới thiệu vẫn là dữ liệu mẫu. Sơ đồ phòng và quản lý giá/khuyến mãi chỉ có luồng demo, tạm chặn trong chế độ backend. Đánh giá sau lưu trú đã lưu thật vào bảng hotel.reviews sẵn có: khách viết ở đơn CHECKED_OUT, xem lại sau tải trang; quản lý xem theo chi nhánh, admin xem toàn hệ thống. Đánh giá mẫu trong trang giới thiệu hạng phòng vẫn là nội dung demo, chưa lấy từ danh sách đánh giá nội bộ. Đặt lịch dịch vụ ở chế độ backend đã lưu theo tài khoản trong V14; hỗ trợ chọn chi nhánh, xem lịch sử và hủy yêu cầu đang chờ xác nhận. Lịch cũ trong trình duyệt hiển thị riêng, không tự nhận là lịch của khách sạn. Dịch vụ chưa có luồng thu tiền/đối soát, trạng thái thanh toán là NOT_REQUESTED. Chi tiết phòng chuyển CTA tới tìm phòng thật.
+
+## Đánh giá sau lưu trú — cập nhật 04/12/2026
+
+- POST /api/v1/reviews/reservations/{id}: { rating: 1..5, comment: tối đa 500 ký tự }. Chỉ chủ đơn đã CHECKED_OUT được gửi. Mỗi đơn một đánh giá; gửi lại cùng nội dung trả đánh giá đã lưu, nội dung khác trả 409.
+- GET /api/v1/reviews/mine: đánh giá của tài khoản hiện tại.
+- GET /api/v1/reviews: tối đa 200 đánh giá mới nhất. Admin xem toàn hệ thống; manager chỉ xem chi nhánh được liên kết. Khách bị từ chối.
+- Menu Chuyến đi của bạn → Đánh giá kỳ nghỉ mở trang riêng /feedback, chỉ hiển thị kỳ nghỉ đã trả phòng và đánh giá đã gửi. Khi chưa có kỳ nghỉ phù hợp, trang giải thích điều kiện và dẫn về Đơn của tôi. Nút Viết đánh giá cũng nằm ở từng đơn đã trả phòng trong lịch sử.
+- Màn hình quản lý: /dashboard/reviews. Không cần migration mới vì dùng bảng reviews của schema gốc.
 - Không dùng các ID mock như hn/dn/hcm hay 1/2/3 để tạo đơn backend.
 
 ## Kiểm tra

@@ -1,0 +1,23 @@
+.su-review-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); padding: 28px; border: 1px solid var(--line); border-radius: 22px; background: var(--card); color: var(--ink); box-shadow: 0 28px 80px #20120740; overflow: auto; }
+.su-review-dialog::backdrop { background: #21160980; backdrop-filter: blur(4px); }
+.su-review-heading { display: flex; align-items: flex-start; gap: 16px; justify-content: space-between; }
+.su-review-heading h2 { margin: 8px 0 0; font-size: 22px; line-height: 1.4; }
+.su-review-eyebrow { font-size: 10px; letter-spacing: .13em; font-weight: 700; color: var(--pri); }
+.su-review-stay { padding: 14px 16px; border-radius: 12px; background: var(--bg); color: var(--mut); overflow-wrap: anywhere; }
+.su-review-stay small { font-size: 11px; }
+.su-review-rating { text-align: center; border: 0; margin: 20px 0; padding: 0; }
+.su-review-rating legend { width: 100%; font-size: 13px; margin-bottom: 10px; }
+.su-review-rating p { min-height: 22px; color: var(--pri); font-weight: 600; font-size: 13px; margin: 6px 0; }
+.su-review-dialog label { font-weight: 600; opacity: 1; }
+.su-review-dialog textarea { resize: vertical; min-height: 110px; border-radius: 12px; font-size: 14px; }
+.su-review-count { text-align: right; color: var(--mut); font-size: 11px; margin-top: 4px; }
+.su-review-help { color: var(--mut); font-size: 12px; line-height: 1.8; }
+.su-review-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.su-review-dialog :focus-visible { outline: 2px solid var(--pri); outline-offset: 3px; }
+.history-feedback { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+.history-feedback h3 { margin: 0 0 5px; font-size: 15px; }
+.history-feedback p { margin: 0; color: var(--mut); font-size: 13px; }
+.history-feedback-saved { width: 100%; border-radius: 12px; padding: 14px 16px; background: var(--bg); }
+.history-feedback-saved p { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 8px; }
+.history-feedback-saved > small { margin-left: 12px; color: var(--mut); }
+@media (max-width: 480px) { .su-review-dialog { padding: 20px; } .su-review-heading h2 { font-size: 19px; } .su-review-actions .btn { flex: 1; } }
