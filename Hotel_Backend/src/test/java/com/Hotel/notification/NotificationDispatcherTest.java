@@ -58,7 +58,7 @@ class NotificationDispatcherTest {
         }
         // V12 adds the outbox worker columns; V9 and V13 add hotel.account and the Account outbox.
         for (String file : List.of("V9__legacy_jpa_tables.sql", "V12__payment_expiry_and_outbox.sql",
-                "V13__account_sessions_audit_outbox.sql")) {
+                "V13__account_sessions_audit_outbox.sql", "V16__account_profile_changes.sql", "V19__reservation_cancellation.sql")) {
             try (var sql = NotificationDispatcherTest.class.getResourceAsStream("/db/migration/" + file)) {
                 jdbc.execute(new String(sql.readAllBytes(), StandardCharsets.UTF_8));
             }
@@ -146,6 +146,31 @@ class NotificationDispatcherTest {
     }
 
     // ---- Retry, batch and lease rules ----
+
+    @Test
+    void cancellationNoticesKeepTheirEventMessageAndRetryAfterSmtpFailure() {
+        String code=confirmation(1);
+        long id=jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?",Long.class,code);
+        jdbc.query("SELECT hotel.cancel_reservation(?,?)",rs->{},id,"Test cancellation");
+        jdbc.update("""
+                INSERT INTO hotel.reservation_notice_requests(reservation_id,event_key,subject,message)
+                VALUES(?,'cancel-fixture','Cancellation notice','Refund 60; retained 40; CASH PENDING')
+                """,id);
+        doThrow(new MailSendException("smtp down")).when(mail).send(any(SimpleMailMessage.class));
+        var worker=dispatcher(3,20);
+        worker.dispatchOnce();
+        assertEquals("PENDING",jdbc.queryForObject("SELECT status FROM hotel.reservation_notice_requests",String.class));
+        assertEquals(1,jdbc.queryForObject("SELECT attempts FROM hotel.reservation_notice_requests",Integer.class));
+        assertEquals("SEND_ERROR",jdbc.queryForObject("SELECT last_error FROM hotel.reservation_notice_requests",String.class));
+        jdbc.update("UPDATE hotel.reservation_notice_requests SET next_attempt_at=clock_timestamp()-interval '1 second'");
+        reset(mail);
+        assertEquals(1,worker.dispatchOnce());
+        var message=org.mockito.ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mail).send(message.capture());
+        assertEquals("Refund 60; retained 40; CASH PENDING",message.getValue().getText());
+        assertEquals("SENT",jdbc.queryForObject("SELECT status FROM hotel.reservation_notice_requests",String.class));
+        assertEquals(0,worker.dispatchOnce());
+    }
 
     @Test
     void smtpFailureIsRetriedWithDatabaseBackoffThenFailsAtMaxAttempts() {

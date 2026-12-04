@@ -142,7 +142,7 @@ export default function LoginPage() {
                   type="button"
                   key={d.email}
                   className="chip"
-                  onClick={() => { setRole(d.email.startsWith('khach') ? 'guest' : d.email.startsWith('letan') ? 'receptionist' : d.email.startsWith('manager') ? 'manager' : d.email.startsWith('housekeeping') ? 'housekeeping' : 'admin'); setEmail(d.email); setPassword(USE_MOCK_AUTH ? '12345678' : 'DemoHotel123'); setError('') }}
+                  onClick={() => { setRole(d.email.startsWith('khach') ? 'guest' : d.email.startsWith('letan') ? 'receptionist' : d.email.startsWith('manager') ? 'manager' : d.email.startsWith('housekeeping') ? 'housekeeping' : 'admin'); setEmail(d.email); setPassword(USE_MOCK_AUTH ? '12345678' : import.meta.env.VITE_LOCAL_DEMO_PASSWORD || 'DemoHotel123'); setError('') }}
                 >
                   {t(d.label)}
                 </button>

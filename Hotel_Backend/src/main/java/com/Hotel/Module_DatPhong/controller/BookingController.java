@@ -34,7 +34,7 @@ public class BookingController {
 
     // Dependency Injection qua Constructor (Khuyên dùng thay vì @Autowired để dễ viết Unit Test)
     public BookingController(BookingService bookingService, CanonicalBookingService canonical,
-                             @Value("${hotel.booking.canonical-enabled:false}") boolean canonicalEnabled) {
+                             @Value("${hotel.booking.canonical-enabled:true}") boolean canonicalEnabled) {
         this.bookingService = bookingService;
         this.canonical = canonical;
         this.canonicalEnabled = canonicalEnabled;
@@ -46,9 +46,6 @@ public class BookingController {
             List<?> availableRooms = canonicalEnabled ? canonical.search(request)
                     : bookingService.searchAvailableRooms(request);
             
-            if (availableRooms.isEmpty()) {
-                return ResponseEntity.ok("Không có phòng trống phù hợp với khoảng thời gian này.");
-            }
             return ResponseEntity.ok(availableRooms);
             
         } catch (IllegalArgumentException e) {
@@ -57,23 +54,16 @@ public class BookingController {
     }
 
     @PostMapping("/hold")
-    public ResponseEntity<?> holdRoom(@RequestBody BookingRequestDTO request, Authentication authentication,
-            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey) {
-        try {
-            // Bước 1: Delegate (Giao phó) toàn bộ thuật toán xử lý xuống Service
-            String reservationId = canonicalEnabled
-                    ? canonical.hold(request, authentication.getName(), requireIdempotencyKey(idempotencyKey))
-                    : bookingService.holdRoomForPayment(request);
-            
-            // Bước 2: Trả về HTTP 201 (Created) kèm mã đơn đặt phòng nếu thành công
+    public ResponseEntity<?> holdRoom(@RequestBody BookingRequestDTO request,Authentication authentication,
+            @RequestHeader(name="Idempotency-Key",required=false) String idempotencyKey){
+        if(!canonicalEnabled)return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(java.util.Map.of("code","CANONICAL_BOOKING_REQUIRED","message","Legacy UUID hold writes are not supported."));
+        try{
+            String reservationId=canonical.hold(request,authentication.getName(),requireIdempotencyKey(idempotencyKey));
             return ResponseEntity.status(HttpStatus.CREATED).body(reservationId);
-            
-        } catch (IllegalStateException e) {
-            // Xử lý lỗi HTTP 409 (Conflict) nếu hết phòng.
+        }catch(IllegalStateException e){
             return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
-            
-        } catch (IllegalArgumentException e) {
-            // Xử lý lỗi HTTP 400 (Bad Request) nếu ngày nhận/trả không hợp lệ
+        }catch(IllegalArgumentException e){
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
         }
     }

@@ -98,7 +98,9 @@ SQL lọc timestamp theo `[đầu ngày from, đầu ngày sau to)`; kỳ đầu
 - `invoiceTotal`: tổng snapshot `invoices.total`, status CLOSED, theo `closed_at`.
 - `refundTotal`: tổng refund DONE theo `completed_at`, kể cả hoàn cho đơn/hóa đơn kỳ trước.
 - `netRevenue = invoiceTotal - refundTotal`. Kỳ chỉ có hoàn tiền vẫn có dữ liệu, doanh thu có thể âm.
-- Đếm riêng `closedInvoiceCount`, `refundCount`; không join nhiều payment/refund vào hóa đơn rồi SUM.
+- `adjustmentCount` và `adjustmentTotal`: số chứng từ và tổng chênh lệch có dấu, theo `invoice_adjustments.issued_at`. Gắn chi nhánh/khuyến mãi của đơn gốc; lọc loại phòng dùng cùng tỷ trọng với các khoản tiền khác. Đây là dòng đối chiếu riêng, không cộng vào `invoiceTotal`/`netRevenue` và không thay cho refund vì chứng từ điều chỉnh không tự thu/hoàn tiền. Nhờ vậy một khoản giảm hóa đơn và refund thực tế không bị trừ hai lần. Quy tắc này được ghi tại D-2026-12-02-12 để xem xét.
+- Database report-only cũ chưa cài bảng điều chỉnh thì hai chỉ tiêu trên bằng 0; truy vấn vẫn chạy. Khi migration 08 có mặt, báo cáo tự đọc chứng từ.
+- Đếm riêng `closedInvoiceCount`, `refundCount`, `adjustmentCount`; không join nhiều payment/refund vào hóa đơn rồi SUM.
 - Trả riêng tiền phòng, dịch vụ, phụ thu, giảm giá, thuế. Không lấy quoted_total làm doanh thu.
 
 ### Lọc loại phòng cho số tiền
@@ -129,8 +131,8 @@ Tỷ lệ hủy/no-show chia tổng đơn khớp bộ lọc. Bộ lọc loại p
 ### Khuyến mãi
 
 `usageCount`: lượt sử dụng trong kỳ theo used_at còn hiệu lực hiện tại; `reversedUsageCount`: lượt trong kỳ đã đảo.
-`discountTotal`: tổng ưu đãi của lượt còn hiệu lực. Tổng hóa đơn/hoàn tiền liên quan dùng kỳ chốt hóa đơn/kỳ hoàn giống báo cáo doanh thu,
-không bắt buộc lượt sử dụng cũng phải nằm trong kỳ đó. Chưa gọi là ROI vì không có dữ liệu chi phí chiến dịch.
+`discountTotal`: tổng ưu đãi của lượt còn hiệu lực. Tổng hóa đơn/hoàn tiền/điều chỉnh liên quan dùng kỳ chốt hóa đơn/kỳ hoàn/kỳ phát hành điều chỉnh giống báo cáo doanh thu,
+không bắt buộc lượt sử dụng cũng phải nằm trong kỳ đó. `adjustmentTotal` chỉ để đối chiếu, không nhập vào `netRevenue`. Chưa gọi là ROI vì không có dữ liệu chi phí chiến dịch.
 
 ## Excel
 

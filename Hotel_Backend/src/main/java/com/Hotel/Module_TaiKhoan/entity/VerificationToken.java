@@ -35,6 +35,9 @@ public class VerificationToken {
     @Column(name = "ngay_het_han", nullable = false)
     private LocalDateTime ngayHetHan;
 
+    @Column(name="pending_email", length=100)
+    private String pendingEmail;
+
     public VerificationToken() {}
 
     public UUID getId() { return id; }
@@ -50,5 +53,7 @@ public class VerificationToken {
     public void setLoaiToken(String loaiToken) { this.loaiToken = loaiToken; }
 
     public LocalDateTime getNgayHetHan() { return ngayHetHan; }
+    public String getPendingEmail() { return pendingEmail; }
+    public void setPendingEmail(String pendingEmail) { this.pendingEmail=pendingEmail; }
     public void setNgayHetHan(LocalDateTime ngayHetHan) { this.ngayHetHan = ngayHetHan; }
 }

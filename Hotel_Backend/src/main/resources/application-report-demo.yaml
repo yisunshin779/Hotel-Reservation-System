@@ -10,6 +10,8 @@ app:
   public-base-url: ${HOTEL_PUBLIC_BASE_URL:http://localhost:8080}
   frontend-base-url: ${HOTEL_FRONTEND_BASE_URL:http://localhost:5173}
 hotel:
+  booking:
+    canonical-enabled: ${HOTEL_CANONICAL_BOOKING_ENABLED:false}
   notifications:
     # The demo database has no SMTP setup; keep queued requests untouched.
     dispatch-enabled: false

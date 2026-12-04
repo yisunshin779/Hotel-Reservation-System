@@ -10,6 +10,8 @@ public class AccountProfileResponseDTO {
     private String hoTen;
     private String email;
     private String soDienThoai;
+    private String diaChi;
+    private String quocTich;
     private String cccd;
     private String authProvider;
     private String vaiTro;
@@ -22,6 +24,8 @@ public class AccountProfileResponseDTO {
         dto.hoTen = account.getHoTen();
         dto.email = account.getEmail();
         dto.soDienThoai = account.getSoDienThoai();
+        dto.diaChi = account.getDiaChi();
+        dto.quocTich = account.getQuocTich();
         dto.cccd = account.getCccd();
         dto.authProvider = account.getAuthProvider();
         dto.vaiTro = account.getVaiTro();
@@ -40,6 +44,8 @@ public class AccountProfileResponseDTO {
     public String getHoTen() { return hoTen; }
     public String getEmail() { return email; }
     public String getSoDienThoai() { return soDienThoai; }
+    public String getDiaChi() { return diaChi; }
+    public String getQuocTich() { return quocTich; }
     public String getCccd() { return cccd; }
     public String getAuthProvider() { return authProvider; }
     public String getVaiTro() { return vaiTro; }

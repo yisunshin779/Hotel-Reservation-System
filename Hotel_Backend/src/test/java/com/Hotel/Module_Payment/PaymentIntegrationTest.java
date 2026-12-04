@@ -12,11 +12,13 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
+import org.flywaydb.core.Flyway;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.*;
 import org.springframework.test.web.servlet.MockMvc;
@@ -50,18 +52,26 @@ class PaymentIntegrationTest {
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) throws Exception {
         r.add("spring.datasource.url",()->PG.getJdbcUrl("postgres","postgres"));
         r.add("spring.datasource.username",()->"postgres"); r.add("spring.datasource.password",()->"");
-        // Built before the context starts: an operational start-up requires the Payment and Checkout tables.
-        var jdbc=new JdbcTemplate(PG.getPostgresDatabase());
-        for(String file:List.of("01_schema.sql","02_operations.sql","05_checkin_checkout.sql","06_stay_contracts.sql","07_payment.sql","07_payment.sql","08_invoice_adjustments.sql"))
+        // Build the V8 operational baseline before startup, then bring it to the current schema contract.
+        var dataSource = new DriverManagerDataSource(PG.getJdbcUrl("postgres", "postgres"), "postgres", "");
+        var jdbc=new JdbcTemplate(dataSource);
+        for(String file:List.of("01_schema.sql","02_operations.sql","05_checkin_checkout.sql","06_stay_contracts.sql","07_payment.sql","08_invoice_adjustments.sql"))
             jdbc.execute(Files.readString(Path.of("../Hotel_Database/sql",file)));
-        // V12 is applied on top of the delivered scripts, as Flyway does after baseline 8.
-        try(var sql=PaymentIntegrationTest.class.getResourceAsStream("/db/migration/V12__payment_expiry_and_outbox.sql")) {
-            jdbc.execute(new String(sql.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
-        }
+        var flyway = Flyway.configure().dataSource(dataSource).schemas("hotel").baselineVersion("8").load();
+        flyway.baseline();
+        flyway.migrate();
     }
     @AfterAll static void close() throws Exception { PG.close(); }
+    private void resetFixtureData() {
+        jdbc.execute("DO $cleanup$ DECLARE t record; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='hotel' LOOP EXECUTE format('ALTER TABLE hotel.%I DISABLE TRIGGER USER', t.tablename); END LOOP; END; $cleanup$");
+        try {
+            jdbc.execute("TRUNCATE hotel.branches,hotel.roles,hotel.customers,hotel.promotions RESTART IDENTITY CASCADE");
+        } finally {
+            jdbc.execute("DO $cleanup$ DECLARE t record; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='hotel' LOOP EXECUTE format('ALTER TABLE hotel.%I ENABLE TRIGGER USER', t.tablename); END LOOP; END; $cleanup$");
+        }
+    }
     @BeforeEach void fixture() {
-        jdbc.execute("TRUNCATE hotel.branches,hotel.roles,hotel.customers,hotel.promotions RESTART IDENTITY CASCADE");
+        resetFixtureData();
         jdbc.update("INSERT INTO hotel.branches(name,address,city) VALUES('One','One','One'),('Two','Two','Two')");
         jdbc.update("INSERT INTO hotel.roles(code,name) VALUES('GUEST','Guest'),('RECEPTIONIST','Staff')");
         jdbc.update("INSERT INTO hotel.users(email,full_name,password_hash,role_id,branch_id) VALUES('guest@test','Guest',?,1,NULL),('other@test','Other',?,1,NULL),('staff@test','Staff',?,2,1),('staff2@test','Staff2',?,2,2)",HASH,HASH,HASH,HASH);
@@ -187,7 +197,7 @@ class PaymentIntegrationTest {
     }
     @Test void cashObligationIsSharedWithCheckoutWithoutCreatingAnotherPayment() {
         long id=reservation(); var cash=select(id,PaymentMethod.CASH,PaymentPlan.FULL);
-        var staff=new Receptionist(3,1,"RECEPTIONIST");
+        var staff=new Receptionist(3,1L,"RECEPTIONIST");
         checkin.confirm(id,List.of(1L),null,new StayGuest("Occupant","AB123456",null),staff);
         checkout.payment(id,new BigDecimal("200"),"CASH",cash.intent().obligationKey(),staff);
         payments.collectCash(id,cash.intent().id(),new CashCollectionRequest(true),identities.find("staff@test"));
@@ -198,7 +208,7 @@ class PaymentIntegrationTest {
     }
     @Test void cashCollectedDuringStayCanBeReplayedByCheckout() {
         long id=reservation(); var cash=select(id,PaymentMethod.CASH,PaymentPlan.FULL);
-        var staff=new Receptionist(3,1,"RECEPTIONIST");
+        var staff=new Receptionist(3,1L,"RECEPTIONIST");
         checkin.confirm(id,List.of(1L),null,new StayGuest("Occupant","AB123456",null),staff);
         payments.collectCash(id,cash.intent().id(),new CashCollectionRequest(true),identities.find("staff@test"));
         checkout.payment(id,new BigDecimal("200"),"CASH",cash.intent().obligationKey(),staff);
@@ -344,6 +354,84 @@ class PaymentIntegrationTest {
         assertEquals("FAILED",paymentStatus(qr.intent().id()));
         assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.payments WHERE reservation_id=? AND status='PAID'",Integer.class,id));
         assertEquals(0,count("booking_confirmation_requests"));
+        assertEquals(1,expiryNotices(id));
+    }
+
+    // ---- OC-07.03 / UC08 5a: customer notice for a hold cancelled by the expiry job ----
+    private int expiryNotices(long id) {
+        return jdbc.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests WHERE reservation_id=? AND event_key=?",Integer.class,id,"HOLD_EXPIRED:"+id);
+    }
+    private String code(long id) { return jdbc.queryForObject("SELECT code FROM hotel.reservations WHERE id=?",String.class,id); }
+
+    @Test void expiryQueuesOneNoticeWithTheCancellationAndRepeatedOrConcurrentRunsDoNotDuplicateIt() throws Exception {
+        addRooms(1);
+        jdbc.update("INSERT INTO hotel.promotions(code,name,kind,amount,starts_at,ends_at) VALUES('V39','V39','FIXED',10,now()-interval '1 day',now()+interval '1 day')");
+        long id=jdbc.queryForObject("SELECT hotel.make_reservation(1,1,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date+2,"
+            +"'[{\"room_type_id\":1,\"quantity\":1}]'::jsonb,?,false,'ONLINE','V39')",Long.class,"EXP-"+UUID.randomUUID());
+        var qr=select(id,PaymentMethod.QR,PaymentPlan.FULL);
+        long live=reservation(); // still inside its hold: neither cancelled nor notified
+        expireNow(id);
+        // A rolled-back run leaves no notice and no partial cancellation.
+        new TransactionTemplate(manager).executeWithoutResult(status->{
+            assertEquals(1,jdbc.queryForObject("SELECT hotel.expire_holds()",Integer.class));
+            assertEquals(1,expiryNotices(id));
+            status.setRollbackOnly();
+        });
+        assertEquals("PENDING_PAYMENT",state(id)); assertEquals(0,expiryNotices(id));
+        assertEquals("ACTIVE",intentState(qr.intent().id()));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.promotion_usages WHERE reservation_id=? AND reversed_at IS NOT NULL",Integer.class,id));
+        // Two job runs at the same time: one cancels and queues the notice, the other skips the locked row.
+        var pool=Executors.newFixedThreadPool(2); var start=new CountDownLatch(1);
+        try {
+            var runs=new ArrayList<Future<Integer>>();
+            for(int i=0;i<2;i++) runs.add(pool.submit(()->{assertTrue(start.await(10,TimeUnit.SECONDS));
+                return new TransactionTemplate(manager).execute(status->jdbc.queryForObject("SELECT hotel.expire_holds()",Integer.class));}));
+            start.countDown();
+            int cancelled=0; for(var run:runs) cancelled+=run.get(20,TimeUnit.SECONDS);
+            assertEquals(1,cancelled);
+        } finally {pool.shutdownNow();}
+        new PaymentHoldExpiryJob(jdbc).expire(); new PaymentHoldExpiryJob(jdbc).expire();
+        assertEquals(0,jdbc.queryForObject("SELECT hotel.expire_holds()",Integer.class));
+        // The notice exists exactly once, next to the cancellation, inventory release, promotion reversal and released QR.
+        assertEquals(1,expiryNotices(id));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests WHERE reservation_id=?",Integer.class,id));
+        assertEquals("CANCELLED",state(id));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.audit_logs WHERE action='CANCEL_RESERVATION' AND entity_id=?",Integer.class,id));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.promotion_usages WHERE reservation_id=? AND reversed_at IS NOT NULL",Integer.class,id));
+        assertEquals("CANCELLED",intentState(qr.intent().id())); assertEquals("FAILED",paymentStatus(qr.intent().id()));
+        assertEquals(1,jdbc.queryForObject("SELECT hotel.available_count(1,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)",Integer.class));
+        assertEquals("PENDING",jdbc.queryForObject("SELECT status FROM hotel.reservation_notice_requests WHERE event_key=?",String.class,"HOLD_EXPIRED:"+id));
+        assertTrue(jdbc.queryForObject("SELECT subject FROM hotel.reservation_notice_requests WHERE event_key=?",String.class,"HOLD_EXPIRED:"+id).contains(code(id)));
+        assertEquals("PENDING_PAYMENT",state(live)); assertEquals(0,expiryNotices(live));
+        // The outbox worker delivers it once to the customer's address.
+        var captor=org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+        assertEquals(1,dispatcher.dispatchOnce());
+        org.mockito.Mockito.verify(mail).send(captor.capture());
+        assertArrayEquals(new String[]{"guest@test"},captor.getValue().getTo());
+        assertTrue(captor.getValue().getSubject().contains(code(id)));
+        assertTrue(captor.getValue().getText().contains("hủy"));
+        assertEquals("SENT",jdbc.queryForObject("SELECT status FROM hotel.reservation_notice_requests WHERE event_key=?",String.class,"HOLD_EXPIRED:"+id));
+        assertEquals(0,dispatcher.dispatchOnce());
+        org.mockito.Mockito.verify(mail,org.mockito.Mockito.times(1)).send(org.mockito.ArgumentMatchers.any(org.springframework.mail.SimpleMailMessage.class));
+    }
+
+    @Test void paidReservationsReceiveTheirConfirmationAndNeverTheExpiryNotice() {
+        addRooms(1);
+        long qrPaid=reservation(); var qr=select(qrPaid,PaymentMethod.QR,PaymentPlan.FULL);
+        payments.confirmQr(qrPaid,qr.intent().id(),guest());
+        long cash=reservation(); select(cash,PaymentMethod.CASH,PaymentPlan.FULL);
+        // The hold deadline passing after payment does not make either reservation expire.
+        expireNow(qrPaid); expireNow(cash);
+        assertEquals(0,jdbc.queryForObject("SELECT hotel.expire_holds()",Integer.class));
+        new PaymentHoldExpiryJob(jdbc).expire();
+        assertEquals("CONFIRMED",state(qrPaid)); assertEquals("CONFIRMED",state(cash));
+        assertEquals(0,expiryNotices(qrPaid)); assertEquals(0,expiryNotices(cash));
+        assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests WHERE event_key LIKE 'HOLD_EXPIRED:%'",Integer.class));
+        assertEquals(2,count("booking_confirmation_requests"));
+        var captor=org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+        assertEquals(2,dispatcher.dispatchOnce());
+        org.mockito.Mockito.verify(mail,org.mockito.Mockito.times(2)).send(captor.capture());
+        for(var message:captor.getAllValues()) assertTrue(message.getSubject().startsWith("Xác nhận đặt phòng"),message.getSubject());
     }
 
     @Test void qrConfirmationWinningTheLockMakesExpirySkipTheReservation() throws Exception {
@@ -368,6 +456,7 @@ class PaymentIntegrationTest {
         assertEquals(0,jdbc.queryForObject("SELECT hotel.expire_holds()",Integer.class));
         assertEquals("CONFIRMED",state(id)); assertEquals("COMPLETED",intentState(qr.intent().id()));
         assertEquals("PAID",paymentStatus(qr.intent().id()));
+        assertEquals(0,expiryNotices(id));
     }
 
     // ---- #14 booking confirmation and invoice delivery worker ----
@@ -453,7 +542,7 @@ class PaymentIntegrationTest {
     @Test void invoiceDeliveryIsSentAfterCheckout() {
         long id=reservation(); var cash=select(id,PaymentMethod.CASH,PaymentPlan.FULL);
         payments.collectCash(id,cash.intent().id(),new CashCollectionRequest(true),identities.find("staff@test"));
-        var staff=new Receptionist(3,1,"RECEPTIONIST");
+        var staff=new Receptionist(3,1L,"RECEPTIONIST");
         checkin.confirm(id,List.of(1L),null,new StayGuest("Guest","ID-1",null),staff);
         checkout.confirm(id,staff);
         long invoice=jdbc.queryForObject("SELECT id FROM hotel.invoices WHERE reservation_id=?",Long.class,id);
@@ -472,7 +561,8 @@ class PaymentIntegrationTest {
     private long snapshot() {
         return jdbc.queryForObject("""
             SELECT (SELECT count(*) FROM hotel.payments)*1000000+(SELECT count(*) FROM hotel.payment_intents)*10000
-                  +(SELECT count(*) FROM hotel.audit_logs)*100+(SELECT count(*) FROM hotel.booking_confirmation_requests)
+                  +(SELECT count(*) FROM hotel.audit_logs WHERE entity_name IS DISTINCT FROM 'authentication')*100
+                  +(SELECT count(*) FROM hotel.booking_confirmation_requests)
                   +(SELECT count(*) FROM hotel.refunds)*7+(SELECT coalesce(sum(version),0) FROM hotel.reservations)*13
             """,Long.class);
     }
@@ -492,7 +582,7 @@ class PaymentIntegrationTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MOCK_PAYMENT_DISABLED"));
             mvc.perform(post(url(history)+"/"+oldQr.intent().id()+"/cancel").with(guestBasic))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MOCK_PAYMENT_DISABLED"));
-            assertEquals(before,snapshot(),"no payment, intent, audit, outbox, refund or reservation change");
+            assertEquals(before,snapshot(),"no payment, intent, business audit, outbox, refund or reservation change");
             assertEquals("PENDING_PAYMENT",state(id)); assertEquals("PENDING_PAYMENT",state(history));
             assertEquals("ACTIVE",intentState(oldQr.intent().id())); assertEquals("PENDING",paymentStatus(oldQr.intent().id()));
             // Historical simulated data stays readable.
@@ -503,7 +593,7 @@ class PaymentIntegrationTest {
             var cash=select(id,PaymentMethod.CASH,PaymentPlan.FULL);
             assertEquals("CONFIRMED",cash.reservationStatus());
             payments.collectCash(id,cash.intent().id(),new CashCollectionRequest(true),identities.find("staff@test"));
-            var staff=new Receptionist(3,1,"RECEPTIONIST");
+            var staff=new Receptionist(3,1L,"RECEPTIONIST");
             checkin.confirm(id,List.of(1L),null,new StayGuest("Occupant","AB123456",null),staff);
             long paymentId=jdbc.queryForObject("SELECT id FROM hotel.payments WHERE reservation_id=? AND status='PAID'",Long.class,id);
             long ledger=snapshot();

@@ -86,6 +86,8 @@ if (!(OwnedProcess 'backend')) {
     $env:HOTEL_DB_PASSWORD = $config.DatabasePassword
     $env:HOTEL_JWT_SECRET = $config.JwtSecret
     $env:HOTEL_FLYWAY_ENABLED = 'true'
+    $env:HOTEL_DDL_AUTO = 'none'
+    $env:HOTEL_DEV_SEED_ENABLED = 'true'
     $env:HOTEL_CANONICAL_BOOKING_ENABLED = 'true'
     $env:HOTEL_BASIC_AUTH_ENABLED = 'false'
     $env:HOTEL_SCHEMA_MODE = 'operational'
@@ -98,10 +100,22 @@ if (!(OwnedProcess 'backend')) {
     $env:HOTEL_NOTIFICATIONS_ENABLED = 'true'
     $env:HOTEL_NOTIFICATIONS_DELAY_MS = '2000'
     $java = (Get-Command java -ErrorAction Stop).Source
-    $process = Start-Process -FilePath $java -ArgumentList @('-jar', ('"' + $jar + '"'), '--spring.profiles.active=development','--server.address=127.0.0.1','--server.port=8080','--spring.mail.properties.mail.smtp.auth=false','--spring.mail.properties.mail.smtp.starttls.enable=false') -WorkingDirectory (Join-Path $repo 'Hotel_Backend') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runtime 'backend.log') -RedirectStandardError (Join-Path $runtime 'backend-error.log')
+    $process = Start-Process -FilePath $java -ArgumentList @('-jar', ('"' + $jar + '"'), '--spring.profiles.active=development','--debug=false','--server.address=127.0.0.1','--server.port=8080','--spring.mail.properties.mail.smtp.auth=false','--spring.mail.properties.mail.smtp.starttls.enable=false') -WorkingDirectory (Join-Path $repo 'Hotel_Backend') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runtime 'backend.log') -RedirectStandardError (Join-Path $runtime 'backend-error.log')
     SaveProcess 'backend' $process
 }
-Write-Host 'Backend starting: http://localhost:8080'
+$deadline = (Get-Date).AddSeconds(90)
+$ready = $false
+while ((Get-Date) -lt $deadline) {
+    $backend = OwnedProcess 'backend'
+    if (!$backend) { throw 'Backend exited. Inspect .local/runtime/backend.log and backend-error.log.' }
+    try {
+        $response = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:8080/api/v1/auth/registration-options' -TimeoutSec 3
+        if ($response.StatusCode -eq 200) { $ready = $true; break }
+    } catch { }
+    Start-Sleep -Seconds 1
+}
+if (!$ready) { throw 'Backend did not become ready. Inspect .local/runtime/backend.log before retrying.' }
+Write-Host 'Backend ready: http://localhost:8080'
 Write-Host 'Local email inbox: http://localhost:8025 (messages stay on this machine)'
 Write-Host 'Logs and persistent local data: .local/runtime'
 exit 0

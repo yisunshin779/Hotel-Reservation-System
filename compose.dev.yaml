@@ -1,0 +1,78 @@
+name: su-hotel-dev
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: hotel_admin
+      POSTGRES_PASSWORD: ${HOTEL_DEV_DB_PASSWORD:?Copy .env.dev.example to .env.dev first}
+      POSTGRES_DB: su_hotel_dev
+    volumes:
+      - hotel_dev_database:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${HOTEL_DEV_DB_PORT:-5434}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hotel_admin -d su_hotel_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  mail:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:8025:8025"
+    volumes:
+      - hotel_dev_mail:/data
+    environment:
+      MP_DATABASE: /data/mailpit.db
+  backend:
+    build:
+      context: ./Hotel_Backend
+      dockerfile: Dockerfile.dev
+    depends_on:
+      database:
+        condition: service_healthy
+      mail:
+        condition: service_started
+    environment:
+      SPRING_PROFILES_ACTIVE: development
+      HOTEL_DB_URL: jdbc:postgresql://database:5432/su_hotel_dev
+      HOTEL_DB_USER: hotel_admin
+      HOTEL_DB_PASSWORD: ${HOTEL_DEV_DB_PASSWORD}
+      HOTEL_JWT_SECRET: ${HOTEL_DEV_JWT_SECRET:?Set a development JWT secret of at least 32 bytes}
+      HOTEL_FLYWAY_ENABLED: "true"
+      HOTEL_DDL_AUTO: none
+      HOTEL_CANONICAL_BOOKING_ENABLED: "true"
+      HOTEL_BASIC_AUTH_ENABLED: "false"
+      HOTEL_PUBLIC_BASE_URL: http://localhost:8080
+      HOTEL_FRONTEND_BASE_URL: http://localhost:5173
+      HOTEL_SMTP_HOST: mail
+      HOTEL_SMTP_PORT: "1025"
+      HOTEL_SMTP_USER: local@su-hotel.test
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
+      HOTEL_NOTIFICATIONS_DELAY_MS: "2000"
+      HOTEL_DEV_SEED_ENABLED: "true"
+      HOTEL_LOCAL_DEMO_PASSWORD: ${HOTEL_LOCAL_DEMO_PASSWORD:-DemoHotel123}
+    ports:
+      - "127.0.0.1:8080:8080"
+  frontend:
+    build:
+      context: ./Hotel_Frontend
+      dockerfile: Dockerfile.dev
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      VITE_API_BASE_URL: /api
+      VITE_USE_MOCK_AUTH: "false"
+      VITE_PROXY_TARGET: http://backend:8080
+      VITE_SHOW_DEMO_ACCOUNTS: "true"
+      VITE_LOCAL_DEMO_PASSWORD: ${HOTEL_LOCAL_DEMO_PASSWORD:-DemoHotel123}
+      VITE_TRANSFER_BANK_BIN: ${VITE_TRANSFER_BANK_BIN:-}
+      VITE_TRANSFER_BANK_NAME: ${VITE_TRANSFER_BANK_NAME:-}
+      VITE_TRANSFER_ACCOUNT_NUMBER: ${VITE_TRANSFER_ACCOUNT_NUMBER:-}
+      VITE_TRANSFER_ACCOUNT_NAME: ${VITE_TRANSFER_ACCOUNT_NAME:-}
+    ports:
+      - "127.0.0.1:5173:5173"
+volumes:
+  hotel_dev_database:
+  hotel_dev_mail:

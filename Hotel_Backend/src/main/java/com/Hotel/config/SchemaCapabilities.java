@@ -79,4 +79,25 @@ public class SchemaCapabilities {
     public boolean hasAccountLinks() {
         return hasTable("account_user_links") && hasTable("account");
     }
+
+    public boolean hasTrigger(String table,String trigger) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass(?) AND tgname=? AND NOT tgisinternal
+                    AND tgenabled IN ('O','A'))
+                """,Boolean.class,"hotel."+table,trigger));
+    }
+    public boolean columnAllowsNull(String table,String column){
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='hotel'
+                AND table_name=? AND column_name=? AND is_nullable='YES')
+            """,Boolean.class,table,column));
+    }
+    /** Never cached: a migration may intentionally remove a constraint. */
+    public boolean hasConstraint(String table,String constraint) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass(?) AND conname=?)",
+                Boolean.class,"hotel."+table,constraint));
+    }
+    public boolean hasValidIndex(String index){
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT coalesce((SELECT indisvalid AND indisready FROM pg_index WHERE indexrelid=to_regclass(?)),false)",Boolean.class,"hotel."+index));
+    }
 }

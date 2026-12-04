@@ -23,13 +23,16 @@ public class LinkedHotelIdentity {
     private final JwtTokenProvider tokens;
     private final SecurityConfig accountSecurity;
     private final boolean enabled;
+    private final com.Hotel.Module_NhatKy.service.SecurityAuditService audit;
 
     public LinkedHotelIdentity(JdbcTemplate jdbc, JwtTokenProvider tokens, SecurityConfig accountSecurity,
-                               @Value("${hotel.booking.canonical-enabled:false}") boolean enabled) {
+                               @Value("${hotel.booking.canonical-enabled:false}") boolean enabled,
+                               com.Hotel.Module_NhatKy.service.SecurityAuditService audit) {
         this.jdbc = jdbc;
         this.tokens = tokens;
         this.accountSecurity = accountSecurity;
         this.enabled = enabled;
+        this.audit=audit;
     }
 
     public void configure(HttpSecurity http) throws Exception {
@@ -45,6 +48,7 @@ public class LinkedHotelIdentity {
                 chain.doFilter(request, response);
             }
         }, BasicAuthenticationFilter.class);
+        http.addFilterBefore(new com.Hotel.Module_NhatKy.security.SecurityAuditFilter(audit),BasicAuthenticationFilter.class);
     }
 
     private void authenticate(String token) {
@@ -70,7 +74,9 @@ public class LinkedHotelIdentity {
         if (!users.isEmpty() && users.get(0) != null) {
             var user = users.get(0);
             var context = SecurityContextHolder.createEmptyContext();
-            context.setAuthentication(new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+            var authentication=new UsernamePasswordAuthenticationToken(user,null,user.getAuthorities());
+            authentication.setDetails(session);
+            context.setAuthentication(authentication);
             SecurityContextHolder.setContext(context);
         }
     }

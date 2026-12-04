@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.*;
 public class GuestHistoryController {
     private final BookingHistoryService history;
     public GuestHistoryController(BookingHistoryService history) { this.history=history; }
-    @GetMapping("/mine")
+    @GetMapping("/history")
     public HistoryPage<BookingHistoryService.Entry> mine(Authentication authentication,
             @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size,
             @RequestParam(defaultValue="") String search, @RequestParam(defaultValue="ALL") String paymentStatus,

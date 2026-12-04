@@ -7,8 +7,25 @@ export interface LiveRoom {
   branchId: number; branchName: string; giaTheoDem: { ngay: string; gia: number }[]
 }
 export interface SearchCriteria {
-  ngayNhan: string; ngayTra: string; soNguoiLon: number; soTreEm: number; soLuongPhong: number
+  ngayNhan: string; ngayTra: string; soNguoiLon: number; soTreEm: number; soLuongPhong: number; chiNhanhId?: number
 }
+export interface BookingRequest {
+  draft: { branchId: number; checkIn: string; checkOut: string; guestCount: number; items: { roomTypeId: number; quantity: number }[] }
+  guest: { fullName: string; email: string; phone: string }
+  specialRequests: string; promotionCode: string | null; paymentMode: 'FULL' | 'DEPOSIT' | 'PAY_AT_HOTEL'
+}
+export interface BookingQuote {
+  subtotal: number; total: number; plannedAmount: number; quoteToken: string
+  promotion: { valid: boolean; message: string; discount: number }
+}
+export interface BookingReceipt { code: string; status: string }
+export interface BookingDetail {
+  reservation: { code: string; branchName: string; checkIn: string; checkOut: string; status: string }
+  guest: { fullName: string; email: string; phone: string }
+  rooms: { detailId: number; roomTypeId: number; name: string; quantity: number; subtotal: number }[]
+  specialRequests: string; actions: string[]
+}
+
 export interface PaymentSummary {
   reservationId: number; code: string; reservationStatus: string
   holdExpiresAt: string | null; serverTime: string; expired: boolean
@@ -31,6 +48,17 @@ export interface ReportResult {
 }
 const reservationPath = (code: string) => '/reservations/' + encodeURIComponent(code)
 export const LiveApi = {
+  async previewBooking(request: BookingRequest): Promise<BookingQuote> {
+    const { data } = await api.post<BookingQuote>('/v1/bookings/preview', request)
+    if (!data.promotion.valid) throw new Error(data.promotion.message)
+    return data
+  },
+  async confirmBooking(request: BookingRequest, quoteToken: string, key: string): Promise<BookingReceipt> {
+    return (await api.post('/v1/bookings/confirm', { request, quoteToken }, { headers: { 'Idempotency-Key': key } })).data
+  },
+  async bookingDetail(code: string): Promise<BookingDetail> {
+    return (await api.get('/v1/bookings/mine/' + encodeURIComponent(code))).data
+  },
   async search(criteria: SearchCriteria): Promise<LiveRoom[]> {
     const { data } = await api.get('/v1/bookings/search', { params: criteria })
     if (typeof data === 'string' && data.startsWith('Không có phòng trống')) return []

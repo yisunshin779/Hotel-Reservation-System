@@ -35,7 +35,8 @@ public class JdbcStayRepository implements StayRepository {
         SELECT r.id,r.branch_id,r.room_type_id,r.room_number,r.occupancy,r.cleaning,r.floor,r.view_direction,
           (r.active AND r.deleted_at IS NULL AND rt.active AND rt.deleted_at IS NULL) AS active,
           EXISTS(SELECT 1 FROM hotel.room_maintenance m WHERE m.room_id=r.id AND m.active
-                 AND m.starts_on < ? AND m.ends_on > ?) AS maintained,
+            AND ((m.starts_on < ? AND m.ends_on > ?) OR m.starts_on <=
+                (SELECT (clock_timestamp() AT TIME ZONE b.timezone)::date FROM hotel.branches b WHERE b.id=r.branch_id))) AS maintained,
           EXISTS(SELECT 1 FROM hotel.room_assignments a WHERE a.room_id=r.id AND a.released_at IS NULL) AS assigned
         FROM hotel.rooms r JOIN hotel.room_types rt ON rt.id=r.room_type_id
         """;
@@ -45,10 +46,11 @@ public class JdbcStayRepository implements StayRepository {
     @Override public Optional<Receptionist> actorByEmail(String email) {
         return jdbc.query("""
             SELECT u.id,u.branch_id,r.code FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id
-            JOIN hotel.branches b ON b.id=u.branch_id
-            WHERE u.email=? AND u.active AND u.deleted_at IS NULL AND b.active AND b.deleted_at IS NULL
+            LEFT JOIN hotel.branches b ON b.id=u.branch_id
+            WHERE u.email=? AND u.active AND u.deleted_at IS NULL
+              AND (r.code='ADMIN' OR (r.code='RECEPTIONIST' AND b.active AND b.deleted_at IS NULL))
               AND (u.locked_until IS NULL OR u.locked_until <= clock_timestamp())
-            """, (rs, row) -> new Receptionist(rs.getLong(1), rs.getLong(2), rs.getString(3)), email).stream().findFirst();
+            """, (rs, row) -> new Receptionist(rs.getLong("id"), rs.getObject("branch_id",Long.class), rs.getString("code")), email).stream().findFirst();
     }
     @Override public Reservation reservation(long id, boolean lock) {
         return jdbc.query("""
@@ -113,7 +115,11 @@ public class JdbcStayRepository implements StayRepository {
         jdbc.update("UPDATE hotel.reservations SET status='CHECKED_IN',actual_checkin=?,updated_at=?,version=version+1 WHERE id=?",ts(now),ts(now),id);
     }
     @Override public void audit(long actor, long id, String action, String data) {
-        jdbc.update("INSERT INTO hotel.audit_logs(actor_id,action,entity_name,entity_id,after_data) VALUES(?,?,'reservations',?,?::jsonb)",actor,action,id,data);
+        audit(actor,id,action,null,data);
+    }
+    @Override public void audit(long actor, long id, String action, String before, String after) {
+        jdbc.update("INSERT INTO hotel.audit_logs(actor_id,action,entity_name,entity_id,before_data,after_data,ip) VALUES(?,?,'reservations',?,?::jsonb,?::jsonb,?::inet)",
+                actor,action,id,before,after,com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
     }
     @Override public boolean recordPayment(long id, BigDecimal amount, String method, String key, long actor, Instant now) {
         // A globally unique obligation key is shared by UC08/UC15/UC19. The reservation row is
@@ -129,6 +135,7 @@ public class JdbcStayRepository implements StayRepository {
             if (!Set.of("UNPAID","PENDING").contains(status))
                 throw StayException.conflict("PAYMENT_STATE_CONFLICT","Khoản thanh toán không thể ghi nhận lại.");
             jdbc.update("UPDATE hotel.payments SET status='PAID',paid_at=?,recorded_by=? WHERE obligation_key=?",ts(now),actor,key);
+            jdbc.update("UPDATE hotel.payment_intents SET state='COMPLETED' WHERE payment_id=? AND state='ACTIVE'",p.get("id"));
             return true;
         }
         jdbc.update("""
@@ -186,21 +193,22 @@ public class JdbcStayRepository implements StayRepository {
         return new Invoice(value.id(),id,value.number(),value.status(),value.issuedAt(),value.total(),lines);
     }
 
-    @Override public void saveGuest(long id, StayGuest guest, long actor, Instant now) {
-        if (guest.customerId()!=null) {
+    @Override public void saveGuest(long id,StayGuest guest,long actor,Instant now){
+        if(guest.customerId()!=null){
             Long booker=jdbc.queryForObject("SELECT customer_id FROM hotel.reservations WHERE id=?",Long.class,id);
-            if (!guest.customerId().equals(booker)) throw StayException.conflict("INVALID_GUEST_LINK","Chỉ liên kết người đặt khi đã xác nhận cùng người ở chính.");
+            if(!guest.customerId().equals(booker))throw StayException.conflict("INVALID_GUEST_LINK","Only the verified booker may be linked as the primary guest.");
             jdbc.update("UPDATE hotel.customers SET identity_document=? WHERE id=?",guest.identificationInfo(),guest.customerId());
         }
         jdbc.update("""
-            INSERT INTO hotel.stay_guests(reservation_id,full_name,identity_document,customer_id,verified_by,verified_at)
-            VALUES(?,?,?,?,?,?) ON CONFLICT(reservation_id) DO UPDATE SET full_name=excluded.full_name,
-              identity_document=excluded.identity_document,customer_id=excluded.customer_id,
-              verified_by=excluded.verified_by,verified_at=excluded.verified_at
+            INSERT INTO hotel.stay_guests(reservation_id,full_name,identity_document,customer_id,verified_by,verified_at,verification_valid)
+            VALUES(?,?,?,?,?,?,true) ON CONFLICT(reservation_id) DO UPDATE SET full_name=excluded.full_name,
+              identity_document=excluded.identity_document,customer_id=excluded.customer_id,verified_by=excluded.verified_by,
+              verified_at=excluded.verified_at,verification_valid=true
             """,id,guest.fullName(),guest.identificationInfo(),guest.customerId(),actor,ts(now));
+        jdbc.update("UPDATE hotel.reservation_guest_contacts SET full_name=? WHERE reservation_id=?",guest.fullName(),id);
     }
-    @Override public boolean hasGuest(long id) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM hotel.stay_guests WHERE reservation_id=?)",Boolean.class,id));
+    @Override public boolean hasGuest(long id){
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM hotel.stay_guests WHERE reservation_id=? AND verification_valid)",Boolean.class,id));
     }
     @Override public List<Room> branchRooms(Reservation r, LocalDate from) {
         return jdbc.query("SELECT * FROM ("+ROOM_FIELDS+"""
@@ -316,7 +324,7 @@ public class JdbcStayRepository implements StayRepository {
               AND (?::bigint IS NULL OR payment_id=?) AND (?::bigint IS NULL OR id<>?)
             """,BigDecimal.class,id,paymentId,paymentId,excludingId,excludingId);
     }
-    @Override public Refund createRefund(long id, long paymentId, BigDecimal amount, String key, String reason, boolean done, long actor, Instant now) {
+    @Override public Refund createRefund(long id, long paymentId, BigDecimal amount, String key, String reason, boolean done, Long actor, Instant now) {
         Long refundId=jdbc.queryForObject("""
             INSERT INTO hotel.refunds(reservation_id,payment_id,amount,status,idempotency_key,reason,recorded_by,completed_at)
             VALUES(?,?,?,?,?,?,?,?) RETURNING id

@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,6 +17,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.*;
 import org.springframework.test.web.servlet.MockMvc;
@@ -46,17 +48,28 @@ class InvoiceAdjustmentIntegrationTest {
         r.add("spring.datasource.url", () -> PG.getJdbcUrl("postgres", "postgres"));
         r.add("spring.datasource.username", () -> "postgres");
         r.add("spring.datasource.password", () -> "");
-        // Built before the context starts: an operational start-up requires the Payment and Checkout tables
-        // and V12 (SchemaCompatibilityCheck).
-        var jdbc = new JdbcTemplate(PG.getPostgresDatabase());
+        // Built before the context starts. These SQL files are the V8 baseline, so mark V8 and apply every
+        // later migration; the startup schema gate now requires the current V37/V38 contracts too.
+        var dataSource = new DriverManagerDataSource(PG.getJdbcUrl("postgres", "postgres"), "postgres", "");
+        var jdbc = new JdbcTemplate(dataSource);
         for (String file : List.of("01_schema.sql", "02_operations.sql", "05_checkin_checkout.sql",
-                "06_stay_contracts.sql", "07_payment.sql", "08_invoice_adjustments.sql", "08_invoice_adjustments.sql"))
+                "06_stay_contracts.sql", "07_payment.sql", "08_invoice_adjustments.sql"))
             jdbc.execute(Files.readString(Path.of("../Hotel_Database/sql", file)));
-        jdbc.execute(Files.readString(Path.of("src/main/resources/db/migration/V12__payment_expiry_and_outbox.sql")));
+        var flyway = Flyway.configure().dataSource(dataSource).schemas("hotel").baselineVersion("8").load();
+        flyway.baseline();
+        flyway.migrate();
     }
     @AfterAll static void close() throws Exception { PG.close(); }
+    private void resetFixtureData() {
+        jdbc.execute("DO $cleanup$ DECLARE t record; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='hotel' LOOP EXECUTE format('ALTER TABLE hotel.%I DISABLE TRIGGER USER', t.tablename); END LOOP; END; $cleanup$");
+        try {
+            jdbc.execute("TRUNCATE hotel.branches,hotel.roles,hotel.customers,hotel.promotions RESTART IDENTITY CASCADE");
+        } finally {
+            jdbc.execute("DO $cleanup$ DECLARE t record; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname='hotel' LOOP EXECUTE format('ALTER TABLE hotel.%I ENABLE TRIGGER USER', t.tablename); END LOOP; END; $cleanup$");
+        }
+    }
     @BeforeEach void fixture() {
-        jdbc.execute("TRUNCATE hotel.branches,hotel.roles,hotel.customers,hotel.promotions RESTART IDENTITY CASCADE");
+        resetFixtureData();
         jdbc.update("INSERT INTO hotel.branches(name,address,city) VALUES('One','One','One')");
         jdbc.update("INSERT INTO hotel.roles(code,name) VALUES('ADMIN','Admin'),('RECEPTIONIST','Staff'),('MANAGER','Manager'),('GUEST','Guest')");
         jdbc.update("""
@@ -88,7 +101,7 @@ class InvoiceAdjustmentIntegrationTest {
     }
     private long closedStay() {
         long id = booking();
-        var actor = new Receptionist(2,1,"RECEPTIONIST");
+        var actor = new Receptionist(2,1L,"RECEPTIONIST");
         checkin.confirm(id, List.of(1L), null, new StayGuest("Guest", "AB123456", null), actor);
         checkout.payment(id, new BigDecimal("200"), "CASH", "CHECKOUT-" + id, actor);
         checkout.confirm(id, actor);

@@ -3,8 +3,7 @@ package com.Hotel.Module_TaiKhoan.service;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -28,7 +27,7 @@ public class AccountService {
     /** 403 code: the caller lost Admin rights, was locked, or its session was revoked before the write. */
     public static final String ADMIN_ACCESS_REVOKED = "ADMIN_ACCESS_REVOKED";
     /** Serializes every change that can remove an active Admin (pg_advisory_xact_lock key). */
-    private static final long ADMIN_CHANGE_LOCK = 7_201_000_001L;
+    private static final long ADMIN_CHANGE_LOCK = com.Hotel.Module_TaiKhoan.repository.StaffAccountRepository.ADMIN_CHANGE_LOCK;
 
     private final AccountRepository accountRepository;
     private final JdbcTemplate jdbc;
@@ -66,6 +65,8 @@ public class AccountService {
         String phone = (request.getSoDienThoai() == null || request.getSoDienThoai().isBlank())
                 ? null : request.getSoDienThoai().trim();
         account.setSoDienThoai(phone);
+        if (request.getDiaChi()!=null) account.setDiaChi(request.getDiaChi().trim());
+        if (request.getQuocTich()!=null) account.setQuocTich(request.getQuocTich().trim());
 
         String cccd = (request.getCccd() == null || request.getCccd().isBlank())
                 ? null : request.getCccd().trim();
@@ -80,9 +81,9 @@ public class AccountService {
         if (linkedUser != null) {
             jdbc.update("UPDATE hotel.users SET full_name = ?, phone = ? WHERE id = ?", name, phone, linkedUser);
             jdbc.update("""
-                    UPDATE hotel.customers SET full_name = ?, phone = ?
+                    UPDATE hotel.customers SET full_name = ?, phone = ?, address = ?, nationality = ?
                     WHERE user_id = ? AND deleted_at IS NULL
-                    """, name, phone, linkedUser);
+                    """, name, phone, account.getDiaChi(), account.getQuocTich(), linkedUser);
         }
         return selfProfile(saved);
     }
@@ -94,39 +95,83 @@ public class AccountService {
                 .toList();
     }
 
-    /**
-     * OC-27.02 role change. For an account linked to hotel.users, business roles and branch scope are
-     * managed in hotel.users; changing only the Account role would make the two sources disagree.
-     */
+    /** Applies the linked business role and branch scope atomically with the login role. */
     @Transactional
-    public AccountProfileResponseDTO updateAccountRole(UUID targetAccountId, String newRole, JwtTokenProvider.Session actor) {
+    public AccountProfileResponseDTO updateAccountRole(UUID targetAccountId,String newRole,JwtTokenProvider.Session actor) {
+        return updateAccountRole(targetAccountId,newRole,null,actor);
+    }
+
+    @Transactional
+    public AccountProfileResponseDTO updateAccountRole(UUID targetAccountId,String newRole,Long requestedBranch,JwtTokenProvider.Session actor) {
         lockAdminChanges();
-        UUID actorId = requireActingAdmin(actor);
-        Account target = accountRepository.lockById(targetAccountId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản với ID này."));
+        UUID actorId=requireActingAdmin(actor);
+        if(!List.of("ROLE_USER","ROLE_RECEPTIONIST","ROLE_HOUSEKEEPING","ROLE_ADMIN").contains(newRole))
+            throw new IllegalArgumentException("Unsupported account role.");
+        Account target=accountRepository.lockById(targetAccountId)
+                .orElseThrow(()->new IllegalArgumentException("Account does not exist."));
+        if(target.getId().equals(actorId))throw new IllegalStateException("An administrator cannot change their own role.");
 
-        if (target.getId().equals(actorId)) {
-            throw new IllegalStateException("Bạn không thể tự thay đổi vai trò của chính mình.");
-        }
-        if ("ROLE_APPLICANT".equals(target.getVaiTro())) {
-            throw new AccountConflictException("USE_REGISTRATION_REVIEW", "Vui lòng duyệt yêu cầu đăng ký vai trò ở mục yêu cầu cấp quyền.");
-        }
-        if (newRole.equals(target.getVaiTro())) {
-            return AccountProfileResponseDTO.fromEntity(target);
-        }
-        if (linkedUser(target.getId()) != null) {
-            throw new AccountConflictException("ROLE_MANAGED_BY_HOTEL_USERS",
-                    "Vai trò nghiệp vụ của tài khoản đã liên kết được quản lý trong hotel.users.");
-        }
-        if (ADMIN.equals(target.getVaiTro()) && ACTIVE.equals(target.getTrangThai())) {
-            requireAnotherActiveAdmin(target.getId());
-        }
+        if ("ROLE_APPLICANT".equals(target.getVaiTro()))
+            throw new AccountConflictException("USE_REGISTRATION_REVIEW","Duyet yeu cau dang ky vai tro truoc khi cap quyen.");
+        Long linked=linkedUser(target.getId());
+        if(linked!=null){
+            var linkedRole=jdbc.query("""
+                SELECT r.code,u.branch_id FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id
+                WHERE u.id=? FOR UPDATE OF u
+                """,(rs,row)->new AbstractMap.SimpleImmutableEntry<>(rs.getString(1),rs.getObject(2,Long.class)),linked)
+                .stream().findFirst().orElseThrow(()->new AccountConflictException("LINKED_USER_MISSING","Linked business account no longer exists."));
+            String currentBusinessRole=linkedRole.getKey();Long currentBranch=linkedRole.getValue();
+            if(!List.of("ADMIN","RECEPTIONIST","HOUSEKEEPING").contains(currentBusinessRole)){
+                if(newRole.equals(target.getVaiTro())&&requestedBranch==null)return selfProfile(target);
+                throw new AccountConflictException("ROLE_MANAGED_BY_HOTEL_USERS","This linked customer role cannot be changed through staff role management.");
+            }
+            String desiredBusinessRole=switch(newRole){
+                case "ROLE_ADMIN" -> "ADMIN";
+                case "ROLE_RECEPTIONIST" -> "RECEPTIONIST";
+                case "ROLE_HOUSEKEEPING" -> "HOUSEKEEPING";
+                default -> throw new AccountConflictException("STAFF_ROLE_REQUIRED","A linked staff account must remain Admin, receptionist or housekeeping.");
+            };
+            Long desiredBranch;
+            if("ADMIN".equals(desiredBusinessRole)){
+                if(requestedBranch!=null)throw new AccountConflictException("ADMIN_BRANCH_NOT_ALLOWED","Chain Admin accounts cannot be assigned to a branch.");
+                desiredBranch=null;
+            }else{
+                if(target.getVaiTro().equals(newRole)&&currentBusinessRole.equals(desiredBusinessRole)&&requestedBranch==null)
+                    return selfProfile(target);
+                if(requestedBranch==null)
+                    throw new AccountConflictException("ACTIVE_BRANCH_REQUIRED","Select an active branch for every role change to receptionist or housekeeping staff.");
+                desiredBranch=requestedBranch;
+                if(desiredBranch==null || jdbc.query("SELECT id FROM hotel.branches WHERE id=? AND active AND deleted_at IS NULL FOR SHARE",
+                        (rs,row)->rs.getLong(1),desiredBranch).isEmpty())
+                    throw new AccountConflictException("ACTIVE_BRANCH_REQUIRED","Select an active branch for receptionist or housekeeping staff.");
+            }
+            if(target.getVaiTro().equals(newRole)&&currentBusinessRole.equals(desiredBusinessRole)&&Objects.equals(currentBranch,desiredBranch))
+                return selfProfile(target);
+            if(ADMIN.equals(target.getVaiTro())&&ACTIVE.equals(target.getTrangThai())&& !"ROLE_ADMIN".equals(newRole))
+                requireAnotherActiveAdmin(target.getId());
 
-        String before = target.getVaiTro();
-        target.setVaiTro(newRole);
-        target.revokeTokens();
-        Account saved = accountRepository.saveAndFlush(target);
-        audit(actorId, target.getId(), "ACCOUNT_ROLE_CHANGED", "vai_tro", before, newRole);
+            String before=jdbc.queryForObject("SELECT jsonb_build_object('role',r.code,'branchId',u.branch_id)::text FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id WHERE u.id=?",String.class,linked);
+            Long roleId=jdbc.query("SELECT id FROM hotel.roles WHERE code=? FOR SHARE",(rs,row)->rs.getLong(1),desiredBusinessRole).stream().findFirst()
+                    .orElseThrow(()->new AccountConflictException("STAFF_ROLE_NOT_CONFIGURED","Required business role is not configured."));
+            jdbc.update("UPDATE hotel.users SET role_id=?,branch_id=? WHERE id=?",roleId,desiredBranch,linked);
+            String after=jdbc.queryForObject("SELECT jsonb_build_object('role',r.code,'branchId',u.branch_id)::text FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id WHERE u.id=?",String.class,linked);
+            Long actorUser=linkedUser(actorId);
+            jdbc.update("INSERT INTO hotel.audit_logs(actor_id,action,entity_name,entity_id,before_data,after_data,ip) VALUES(?, 'STAFF_ROLE_SCOPE_CHANGED','users',?,?::jsonb,?::jsonb,?::inet)",
+                    actorUser,linked,before,after,com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
+            String oldRole=target.getVaiTro();target.setVaiTro(newRole);target.revokeTokens();
+            Account saved=accountRepository.saveAndFlush(target);
+            audit(actorId,target.getId(),"ACCOUNT_ROLE_CHANGED","vai_tro",oldRole,newRole);
+            return selfProfile(saved);
+        }
+        if(List.of("ROLE_RECEPTIONIST","ROLE_HOUSEKEEPING").contains(newRole))
+            throw new AccountConflictException("STAFF_LINK_REQUIRED","A branch-scoped staff role requires a linked hotel.users staff profile; provision the employee before changing this account role.");
+        if(requestedBranch!=null)
+            throw new AccountConflictException("BRANCH_SCOPE_REQUIRES_STAFF_LINK","A branch can only be assigned to a linked hotel.users staff profile.");
+        if(newRole.equals(target.getVaiTro()))return selfProfile(target);
+        if(ADMIN.equals(target.getVaiTro())&&ACTIVE.equals(target.getTrangThai()))requireAnotherActiveAdmin(target.getId());
+        String before=target.getVaiTro();target.setVaiTro(newRole);target.revokeTokens();
+        Account saved=accountRepository.saveAndFlush(target);
+        audit(actorId,target.getId(),"ACCOUNT_ROLE_CHANGED","vai_tro",before,newRole);
         return selfProfile(saved);
     }
 
@@ -177,9 +222,10 @@ public class AccountService {
     /**
      * While an account is BI_KHOA, the worker ends its verification e-mail FAILED/ACCOUNT_LOCKED instead of
      * sending it. On unlock to CHO_XAC_THUC, the newest VERIFY_EMAIL token is reused when it is still valid
-     * (same deadline rule as the verification API): if none of its outbox rows is PENDING or SENT, a new row is
-     * queued. Earlier rows are never revived, so their attempt numbers cannot become a valid claim again.
-     * An expired token queues nothing; issuing a new one is OC-01.03 (backlog).
+     * (same deadline rule as the verification API). Pending claims are fenced as FAILED/ACCOUNT_LOCKED;
+     * if the token has no SENT row, a fresh delivery is queued. This also covers a final claim whose lease
+     * expires during unlock. Earlier rows are never revived and attempt numbers never decrease.
+     * An expired token queues nothing; OC-01.03 can issue a new verification link.
      *
      * <p>Lock order: account (already locked FOR UPDATE by the caller), then the token, then its outbox rows.
      * The worker share-locks the account before storing ACCOUNT_LOCKED, so whichever commits first is seen
@@ -200,7 +246,15 @@ public class AccountService {
         List<String> rows = jdbc.queryForList("""
                 SELECT status FROM hotel.account_email_outbox WHERE token_id = ? FOR UPDATE
                 """, String.class, token.getKey());
-        if (!rows.contains("PENDING") && !rows.contains("SENT")) {
+        // Fence pending claims before unlocking. A final claim may expire immediately after this
+        // transaction; keeping it PENDING would make the next worker exhaust it without delivery.
+        // Preserve attempt numbers and create a fresh row instead of reviving an old claim.
+        jdbc.update("""
+                UPDATE hotel.account_email_outbox SET status = 'FAILED', locked_until = NULL,
+                    last_error = 'ACCOUNT_LOCKED'
+                WHERE token_id = ? AND purpose = 'VERIFY_EMAIL' AND status = 'PENDING'
+                """, token.getKey());
+        if (!rows.contains("SENT")) {
             outbox.enqueue(account, AccountEmailOutbox.Purpose.VERIFY_EMAIL, token.getKey());
         }
     }
@@ -257,9 +311,9 @@ public class AccountService {
 
     private void audit(UUID actor, UUID target, String action, String field, String before, String after) {
         jdbc.update("""
-                INSERT INTO hotel.account_audit_logs(actor_account_id, target_account_id, action, before_data, after_data)
-                VALUES (?, ?, ?, jsonb_build_object(?::text, ?::text), jsonb_build_object(?::text, ?::text))
-                """, actor, target, action, field, before, field, after);
+                INSERT INTO hotel.account_audit_logs(actor_account_id, target_account_id, action, before_data, after_data,ip)
+                VALUES (?, ?, ?, jsonb_build_object(?::text, ?::text), jsonb_build_object(?::text, ?::text),?::inet)
+                """, actor, target, action, field, before, field, after,com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
     }
 
     private AccountProfileResponseDTO selfProfile(Account account) {

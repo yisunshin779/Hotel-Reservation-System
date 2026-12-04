@@ -50,19 +50,22 @@ public class SecurityConfig {
     // Cấu hình màng lọc các luồng Request đi vào hệ thống
     @Bean
     @org.springframework.core.annotation.Order(3)
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http,com.Hotel.Module_NhatKy.service.SecurityAuditService audit) throws Exception {
         http
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/v1/auth/**").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/bookings/search").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/room-types/*").permitAll()
                 // Chỉ ROLE_ADMIN mới được đi vào nhóm API quản trị
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated()
             );
 
         http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+        http.addFilterBefore(new com.Hotel.Module_NhatKy.security.SecurityAuditFilter(audit),org.springframework.security.web.access.ExceptionTranslationFilter.class);
         return http.build();
     }
     public CorsConfigurationSource corsConfigurationSource() {

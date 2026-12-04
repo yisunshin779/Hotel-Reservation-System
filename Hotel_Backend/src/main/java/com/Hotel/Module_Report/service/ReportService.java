@@ -22,7 +22,8 @@ public class ReportService {
     private ResponseStatusException bad(String message) { return new ResponseStatusException(HttpStatus.BAD_REQUEST,message); }
     public ReportFilter resolve(ReportFilter input) {
         if (input.from()==null || input.to()==null || input.from().getYear()<1 || input.to().getYear()>9999
-                || input.from().isAfter(input.to()) || input.to().isAfter(input.from().plusYears(1)))
+                || input.from().isAfter(input.to())
+                || (input.from().getYear()<9999 && input.to().isAfter(input.from().plusYears(1))))
             throw bad("Dates must be valid, ordered and no more than one calendar year apart");
         if (input.branchIds().stream().anyMatch(id -> id<=0) || input.roomTypeIds().stream().anyMatch(id -> id<=0))
             throw bad("Branch and room type IDs must be positive");
@@ -107,11 +108,13 @@ public class ReportService {
     }
     private boolean hasData(ReportType type,Map<String,BigDecimal> values) {
         return switch(type) {
-            case REVENUE -> values.get("closedInvoiceCount").add(values.get("refundCount")).signum()>0;
+            case REVENUE -> values.get("closedInvoiceCount").add(values.get("refundCount"))
+                    .add(values.get("adjustmentCount")).signum()>0;
             case OCCUPANCY -> values.get("soldRoomNights").add(values.get("availableRoomNights")).signum()>0;
             case RESERVATIONS -> values.get("totalReservations").signum()>0;
             case PROMOTIONS -> values.get("usageCount").add(values.get("reversedUsageCount"))
-                    .add(values.get("closedInvoiceCount")).add(values.get("refundCount")).signum()>0;
+                    .add(values.get("closedInvoiceCount")).add(values.get("refundCount"))
+                    .add(values.get("adjustmentCount")).signum()>0;
         };
     }
 }

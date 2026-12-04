@@ -2,6 +2,17 @@ import axios from 'axios'
 import { useAuth } from '../store/auth'
 import { getApiErrorMessage } from './errors'
 
+export class ApiError extends Error {
+  status?: number
+  code?: string
+  constructor(message: string, status?: number, code?: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
 // Same-origin /api requests use Vite's proxy during local development.
 // An explicit URL remains available for deployments with a separate API host.
 export const api = axios.create({
@@ -19,6 +30,7 @@ api.interceptors.response.use(
   (res) => res,
   async (err) => {
     if (err.response?.status === 401) useAuth.getState().logout()
-    return Promise.reject(new Error(await getApiErrorMessage(err)))
+    return Promise.reject(new ApiError(await getApiErrorMessage(err), err.response?.status,
+      typeof err.response?.data?.code === 'string' ? err.response.data.code : undefined))
   }
 )

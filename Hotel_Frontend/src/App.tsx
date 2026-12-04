@@ -1,3 +1,4 @@
+import LiveBookingPage from './pages/LiveBookingPage'
 import { BACKEND_ENABLED } from './api/backend'
 import LiveSearchPage from './pages/LiveSearchPage'
 import LivePaymentPage from './pages/LivePaymentPage'
@@ -62,7 +63,7 @@ export default function App() {
         </Route>
 
         <Route element={<RequireRole roles={['guest']} />}>
-          <Route path="book" element={BACKEND_ENABLED ? <Navigate to="/search" replace /> : <BookingPage />} />
+          <Route path="book" element={BACKEND_ENABLED ? <LiveBookingPage /> : <BookingPage />} />
           <Route path="pay/:id" element={BACKEND_ENABLED ? <LivePaymentPage /> : <PaymentPage />} />
           <Route path="my-bookings" element={BACKEND_ENABLED ? (location.search === '?status=CHECKED_OUT' ? <Navigate to="/feedback" replace /> : <LiveMyBookingsPage key={location.search} />) : <MyBookingsPage />} />
           <Route path="feedback" element={BACKEND_ENABLED ? <LiveMyBookingsPage key="feedback" feedbackOnly /> : <Navigate to="/my-bookings" replace />} />

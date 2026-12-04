@@ -50,7 +50,7 @@ public class AdminAccountController {
                                                @Valid @RequestBody UpdateRoleRequestDTO request,
                                                Authentication authentication) {
         AccountProfileResponseDTO updated =
-                accountService.updateAccountRole(id, request.getVaiTro(), session(authentication));
+                accountService.updateAccountRole(id, request.getVaiTro(), request.getBranchId(), session(authentication));
         return ResponseEntity.ok(Map.of(
             "status", "success",
             "message", "Cập nhật vai trò tài khoản thành công!",

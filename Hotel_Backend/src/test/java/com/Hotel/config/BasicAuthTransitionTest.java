@@ -27,7 +27,7 @@ import com.Hotel.Module_TaiKhoan.security.JwtTokenProvider;
 @SpringBootTest(properties = {
     "spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=true", "hotel.booking.canonical-enabled=true",
     "hotel.security.basic-auth-enabled=false", "hotel.payment.expiry-enabled=false",
-    "hotel.notifications.dispatch-enabled=false", "management.health.mail.enabled=false", "logging.level.root=WARN"
+    "hotel.notifications.dispatch-enabled=false", "hotel.pricing.expiry-enabled=false", "hotel.maintenance.lifecycle-enabled=false", "management.health.mail.enabled=false", "logging.level.root=WARN"
 })
 @AutoConfigureMockMvc
 class BasicAuthTransitionTest {

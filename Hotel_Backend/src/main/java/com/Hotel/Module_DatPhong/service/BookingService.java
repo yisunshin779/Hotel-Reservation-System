@@ -28,6 +28,10 @@ public class BookingService {
     private final ReservationRepository reservationRepository;
     private final RoomTypeRepository roomTypeRepository;
     private final MockPaymentPolicy mockPayments;
+    @org.springframework.beans.factory.annotation.Value("${hotel.booking.canonical-enabled:true}")
+    private boolean canonicalEnabled = true;
+    @org.springframework.beans.factory.annotation.Value("${hotel.schema.mode:operational}")
+    private String schemaMode = "operational";
 
     public BookingService(@Lazy RedissonClient redissonClient,
                           ReservationRepository reservationRepository,
@@ -77,15 +81,7 @@ public class BookingService {
     @Scheduled(fixedRate = 60000)
     @Transactional
     public void cleanUpExpiredReservations() {
-        // Tính toán mốc thời gian của 15 phút trước
-        LocalDateTime cutoffTime = LocalDateTime.now().minusMinutes(15);
-        
-        // Kích hoạt transaction xóa các bản ghi quá hạn
-        int canceledCount = reservationRepository.cancelExpiredReservations(cutoffTime);
-        
-        if (canceledCount > 0) {
-            System.out.println("Đã tự động hủy " + canceledCount + " đơn đặt phòng quá hạn thanh toán.");
-        }
+        // Legacy UUID reservations are historical only. Expiry remains owned by the canonical booking module.
     }
 
     /**

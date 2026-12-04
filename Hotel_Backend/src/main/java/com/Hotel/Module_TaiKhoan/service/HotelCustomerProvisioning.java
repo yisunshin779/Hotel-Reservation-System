@@ -44,6 +44,7 @@ public class HotelCustomerProvisioning {
 
     // Called from the transaction that verifies or creates the local account.
     public Result provision(Account account) {
+        if ("ROLE_APPLICANT".equals(account.getVaiTro())) return Result.APPROVAL_PENDING;
         if (!enabled || !"ROLE_USER".equals(account.getVaiTro())) {
             return Result.NOT_REQUIRED;
         }

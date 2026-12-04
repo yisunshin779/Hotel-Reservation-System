@@ -7,6 +7,6 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     // Keep the browser Host so Spring recognizes same-origin requests through the dev proxy.
-    proxy: { '/api': { target: 'http://127.0.0.1:8080', changeOrigin: false } },
+    proxy: { '/api': { target: process.env.VITE_PROXY_TARGET || 'http://127.0.0.1:8080', changeOrigin: false } },
   },
 })

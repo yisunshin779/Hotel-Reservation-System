@@ -31,7 +31,7 @@ public class CheckInService {
         var checked=validateGuest(guest);
         var rooms=candidates(r);
         repo.saveGuest(id,checked,actor.id(),clock.instant());
-        repo.audit(actor.id(),id,"VERIFY_STAY_GUEST","{}");
+        repo.audit(actor.id(),id,"VERIFY_STAY_GUEST",null,"{\"primaryGuestVerified\":true}");
         return rooms;
     }
     private StayGuest validateGuest(StayGuest guest) {
@@ -54,6 +54,12 @@ public class CheckInService {
     public List<Room> available(long id, Receptionist actor) {
         return available(id,actor,null,null);
     }
+    /** Read-only capability check: a normal eligibility rejection must not mark the caller's transaction rollback-only. */
+    @Transactional(readOnly = true)
+    public boolean canStart(long id,Receptionist actor){
+        try{return !available(id,actor,null,null).isEmpty();}
+        catch(StayException ineligible){return false;}
+    }
     @Transactional(readOnly = true)
     public List<Room> available(long id, Receptionist actor, Integer floor, String viewDirection) {
         var r = eligible(id, actor, false);
@@ -64,7 +70,7 @@ public class CheckInService {
     }
     private Reservation eligible(long id, Receptionist actor, boolean lock) {
         var r = repo.reservation(id, lock); actor.authorize(r.branchId());
-        validator.validate(r, repo.paid(id).subtract(repo.refunded(id)), clock);
+        validator.validate(r, repo.paid(id).subtract(repo.allocatedRefunds(id,null,null)), clock);
         return r;
     }
     @Transactional
@@ -90,6 +96,8 @@ public class CheckInService {
         types.addAll(roomIds.stream().map(repo::roomType).toList());
         repo.lockTypes(types); // Same advisory locks as booking / maintenance, in ascending order.
         var rooms = roomIds.stream().sorted().map(roomId -> repo.lockRoom(roomId, r)).toList();
+        if(rooms.stream().anyMatch(room->!types.contains(room.roomTypeId())))
+            throw StayException.conflict("ROOM_METADATA_CHANGED","Room type changed while selecting rooms; reload and retry.");
         var mapped=new HashMap<Long,ReservationDetail>();
         for(var room:rooms) {
             long detailId=selections==null?details.stream().filter(d->d.roomTypeId()==room.roomTypeId()).mapToLong(ReservationDetail::id).findFirst().orElse(-1):
@@ -125,7 +133,11 @@ public class CheckInService {
         }
         repo.freezeTax(id);
         repo.markCheckedIn(id, now);
-        repo.audit(actor.id(), id, "CHECK_IN", "{}"); // Never log identity documents.
+        String roomIdsJson=rooms.stream().map(room->Long.toString(room.id()))
+                .collect(java.util.stream.Collectors.joining(",","[","]"));
+        repo.audit(actor.id(),id,"CHECK_IN",
+                "{\"status\":\""+r.status().name()+"\",\"assignedRoomIds\":[]}",
+                "{\"status\":\"CHECKED_IN\",\"assignedRoomIds\":"+roomIdsJson+"}"); // Never log identity documents.
         var occupied = rooms.stream().map(room -> new Room(room.id(), room.branchId(), room.roomTypeId(),
                 room.number(), "OCCUPIED", room.cleaning(), true, false, true,room.floor(),room.viewDirection())).toList();
         return new CheckInResultDTO(id, "CHECKED_IN", occupied.stream().map(RoomResponseDTO::from).toList(), now);

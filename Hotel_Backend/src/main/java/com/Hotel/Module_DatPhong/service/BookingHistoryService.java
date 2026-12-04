@@ -17,7 +17,7 @@ public class BookingHistoryService {
     public record Entry(long reservationId, String code, String branchName, String roomTypeName, int quantity,
                         LocalDate checkIn, LocalDate checkOut, Instant createdAt, String reservationStatus,
                         String paymentStatus, BigDecimal totalAmount, BigDecimal paidAmount,
-                        BigDecimal refundAmount, BigDecimal remainingAmount) {}
+                        BigDecimal refundAmount, BigDecimal remainingAmount, boolean canReview) {}
     private static final String HISTORY = """
         WITH owned AS (
           SELECT r.id,r.code,b.name AS branch_name,r.check_in,r.check_out,r.created_at,
@@ -25,7 +25,9 @@ public class BookingHistoryService {
                  THEN 'EXPIRED' ELSE r.status::text END AS reservation_status,
             coalesce(i.total,r.quoted_total) AS total_amount,
             coalesce(p.paid_amount,0) AS paid_amount, coalesce(f.refund_amount,0) AS refund_amount,
-            coalesce(d.room_types,'') AS room_types,coalesce(d.quantity,0) AS quantity
+            coalesce(d.room_types,'') AS room_types,coalesce(d.quantity,0) AS quantity,
+            (r.status='CHECKED_OUT' AND (clock_timestamp() AT TIME ZONE b.timezone)::date BETWEEN r.check_out AND r.check_out+30
+             AND NOT EXISTS (SELECT 1 FROM hotel.reviews rv WHERE rv.reservation_id=r.id)) AS can_review
           FROM hotel.reservations r
           JOIN hotel.customers c ON c.id=r.customer_id AND c.deleted_at IS NULL
           JOIN hotel.users u ON u.id=c.user_id AND u.deleted_at IS NULL AND u.active
@@ -74,7 +76,7 @@ public class BookingHistoryService {
                 rs.getInt("quantity"),rs.getDate("check_in").toLocalDate(),rs.getDate("check_out").toLocalDate(),
                 rs.getTimestamp("created_at").toInstant(),rs.getString("reservation_status"),rs.getString("payment_status"),
                 rs.getBigDecimal("total_amount"),rs.getBigDecimal("paid_amount"),rs.getBigDecimal("refund_amount"),
-                rs.getBigDecimal("remaining_amount")),values.toArray());
+                rs.getBigDecimal("remaining_amount"),rs.getBoolean("can_review")),values.toArray());
         return new HistoryPage<>(items,total,page,size);
     }
 }

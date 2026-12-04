@@ -19,10 +19,15 @@ public class CanonicalBookingService {
     private static final String ROOM_PREFIX = "hotel:";
     private final JdbcTemplate jdbc;
     private final StayLengthPolicy stayLength;
+    private final com.Hotel.Module_DatPhong.repository.RoomSearchRepository roomSearch;
+    private final com.Hotel.Module_DatPhong.repository.BookingHoldAuditRepository audit;
 
-    public CanonicalBookingService(JdbcTemplate jdbc, StayLengthPolicy stayLength) {
+    public CanonicalBookingService(JdbcTemplate jdbc, StayLengthPolicy stayLength,
+            com.Hotel.Module_DatPhong.repository.RoomSearchRepository roomSearch,com.Hotel.Module_DatPhong.repository.BookingHoldAuditRepository audit) {
         this.jdbc = jdbc;
         this.stayLength = stayLength;
+        this.roomSearch = roomSearch;
+        this.audit=audit;
     }
 
     /**
@@ -30,40 +35,14 @@ public class CanonicalBookingService {
      * the guests. Without {@code soLuongPhong} the minimum room count that fits the guests is used.
      * {@code tongGiaKyO} uses hotel.nightly_rate for each night, the same rate make_reservation quotes.
      */
+    @Transactional(readOnly = true)
     public List<RoomAvailabilityDTO> search(SearchRequestDTO request) {
-        long guests = (long) request.soNguoiLon() + request.soTreEm();
-        if (request.soTreEm() < 0) {
-            throw new IllegalArgumentException("Guest count is invalid");
-        }
         stayLength.require(request.ngayNhan(), request.ngayTra());
-        return jdbc.query("""
-                SELECT rt.id, rt.name, rt.branch_id, b.name AS branch_name, rt.base_price, rt.capacity, stock.rooms, stock.nights, stock.per_room, stock.prices, q.wanted
-                FROM hotel.room_types rt
-                JOIN hotel.branches b ON b.id = rt.branch_id AND b.active AND b.deleted_at IS NULL
-                CROSS JOIN LATERAL (
-                    SELECT min(hotel.available_count(rt.id, d::date)) AS rooms,
-                           count(*)::integer AS nights,
-                           sum(hotel.nightly_rate(rt.id, d::date)) AS per_room,
-                           array_agg(hotel.nightly_rate(rt.id, d::date) ORDER BY d) AS prices
-                    FROM generate_series(cast(? AS date)::timestamp, cast(? AS date) - 1, interval '1 day') d
-                ) stock
-                CROSS JOIN LATERAL (
-                    SELECT coalesce(cast(? AS integer), ceil(cast(? AS numeric) / rt.capacity)::integer) AS wanted
-                ) q
-                WHERE rt.active AND rt.deleted_at IS NULL AND q.wanted >= 1
-                    AND stock.rooms >= q.wanted AND q.wanted::bigint * rt.capacity >= ?
-                ORDER BY rt.id
-                """, (rs, row) -> new RoomAvailabilityDTO(
-                        ROOM_PREFIX + rs.getLong("id"),
-                        rs.getString("name"),
-                        rs.getInt("rooms"),
-                        rs.getBigDecimal("base_price"),
-                        rs.getInt("capacity"),
-                        rs.getInt("wanted"),
-                        rs.getInt("nights"),
-                        rs.getBigDecimal("per_room").multiply(BigDecimal.valueOf(rs.getInt("wanted"))),
-                        nightPrices(request.ngayNhan(), (Object[]) rs.getArray("prices").getArray()), rs.getLong("branch_id"), rs.getString("branch_name")),
-                request.ngayNhan(), request.ngayTra(), request.soLuongPhong(), guests, guests);
+        var criteria = new com.Hotel.Module_DatPhong.entity.RoomSearchCriteria(request.ngayNhan(),request.ngayTra(),
+                request.soNguoiLon(),request.soTreEm(),request.soLuongPhong(),request.chiNhanhId(),
+                request.maLoaiPhong()==null?null:canonicalRoomType(request.maLoaiPhong()),
+                request.tongGiaToiThieu(),request.tongGiaToiDa(),request.tienNghi(),request.huongNhin());
+        return roomSearch.search(criteria).stream().map(RoomAvailabilityDTO::from).toList();
     }
 
     /**
@@ -97,16 +76,17 @@ public class CanonicalBookingService {
                 .orElseThrow(() -> new IllegalStateException(profileProblem(accountEmail)));
 
         var replay = jdbc.query("""
-                SELECT r.code, r.check_in, r.check_out, r.guest_count, d.room_type_id, d.quantity
+                SELECT r.code,h.request_kind,(h.initial_request->>'check_in')::date AS check_in,
+                    (h.initial_request->>'check_out')::date AS check_out,(h.initial_request->>'guest_count')::integer AS guest_count,
+                    (h.initial_request->>'room_type_id')::bigint AS room_type_id,(h.initial_request->>'quantity')::integer AS quantity
                 FROM hotel.booking_hold_requests h
                 JOIN hotel.reservations r ON r.id = h.reservation_id
-                JOIN hotel.reservation_details d ON d.reservation_id = r.id
                 WHERE h.customer_id = ? AND h.request_id = ?
                 """, (rs, row) -> {
-            if (rs.getLong("room_type_id") != type || rs.getInt("quantity") != request.soLuongPhong()
+            if (!"HOLD".equals(rs.getString("request_kind")) || rs.getLong("room_type_id") != type || rs.getInt("quantity") != request.soLuongPhong()
                     || rs.getInt("guest_count") != guests
-                    || !rs.getDate("check_in").toLocalDate().equals(request.ngayNhan())
-                    || !rs.getDate("check_out").toLocalDate().equals(request.ngayTra())) {
+                    || rs.getDate("check_in")==null || !rs.getDate("check_in").toLocalDate().equals(request.ngayNhan())
+                    || rs.getDate("check_out")==null || !rs.getDate("check_out").toLocalDate().equals(request.ngayTra())) {
                 throw new IllegalStateException("Idempotency-Key has already been used for another request");
             }
             return rs.getString("code");
@@ -144,15 +124,8 @@ public class CanonicalBookingService {
                 INSERT INTO hotel.booking_hold_requests(customer_id, request_id, reservation_id)
                 VALUES (?, ?, ?)
                 """, customer, requestId, reservation);
+        audit.created(customer,reservation,requestId);
         return code;
-    }
-
-    private static List<RoomAvailabilityDTO.NightPrice> nightPrices(java.time.LocalDate from, Object[] prices) {
-        var nights = new java.util.ArrayList<RoomAvailabilityDTO.NightPrice>(prices.length);
-        for (int i = 0; i < prices.length; i++) {
-            nights.add(new RoomAvailabilityDTO.NightPrice(from.plusDays(i), (BigDecimal) prices[i]));
-        }
-        return nights;
     }
 
     /** Error text starts with a stable code the client can act on. */

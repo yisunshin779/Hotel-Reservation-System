@@ -4,3 +4,9 @@
 **/target/
 *.log
 .local/
+
+# Machine-specific environment values
+.env.dev
+Hotel_Backend/.env
+Hotel_Frontend/.env
+Hotel_Frontend/.env.local

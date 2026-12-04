@@ -1,3 +1,5 @@
+> Chạy frontend cùng backend/database mới trên máy khác: xem [hướng dẫn tại thư mục gốc](../README.md). Không cần sao chép cấu hình hoặc dữ liệu riêng từ máy tác giả.
+
 # Sứ Hotel Frontend
 
 React + TypeScript + Vite.

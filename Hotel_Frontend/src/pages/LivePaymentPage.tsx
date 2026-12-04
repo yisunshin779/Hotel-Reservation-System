@@ -1,6 +1,6 @@
 import SelectField from '../components/controls/SelectField'
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LiveApi } from '../api/backend'
 import { useAuth } from '../store/auth'
@@ -26,8 +26,10 @@ function PaymentDetails({ id }: { id: string }) {
   const client = useQueryClient()
   const key = ['live-payment', user?.id, id]
   const q = useQuery({ queryKey: key, queryFn: () => LiveApi.payment(id), refetchInterval: 10000 })
+  const detail = useQuery({ queryKey: ['booking-detail', user?.id, id], queryFn: () => LiveApi.bookingDetail(id), enabled: !!q.data })
   const [method, setMethod] = useState<'TRANSFER' | 'CASH'>('TRANSFER')
-  const [plan, setPlan] = useState<'FULL' | 'DEPOSIT'>('FULL')
+  const routeState = useLocation().state as { plan?: string } | null
+  const [plan, setPlan] = useState<'FULL' | 'DEPOSIT'>(routeState?.plan === 'DEPOSIT' ? 'DEPOSIT' : 'FULL')
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [])
   const update = useMutation({
@@ -51,6 +53,13 @@ function PaymentDetails({ id }: { id: string }) {
   return <div className="payment-page">
     <nav className="crumbs" aria-label="Đường dẫn"><Link to="/">Trang chủ</Link><span aria-hidden="true"> / </span><Link to="/my-bookings">Đặt phòng</Link><span aria-hidden="true"> / </span><span>Thanh toán</span></nav>
     <header className="payment-page-heading"><div><span className="payment-eyebrow">HOÀN TẤT KỲ NGHỈ CỦA BẠN</span><h1>Thanh toán đặt phòng</h1><p>Thông tin rõ ràng, thao tác dễ dàng.</p></div><span className="payment-status">{status}</span></header>
+    {detail.data && <section className="card"><h2>{detail.data.reservation.branchName}</h2>
+      <p>{detail.data.reservation.checkIn} → {detail.data.reservation.checkOut}</p>
+      <p>{detail.data.rooms.map(room => room.name + ' × ' + room.quantity).join(', ')}</p>
+      <p>Người ở: {detail.data.guest.fullName} · {detail.data.guest.phone}</p>
+      {detail.data.specialRequests && <p>Yêu cầu: {detail.data.specialRequests}</p>}
+    </section>}
+    {detail.error && <p className="err" role="alert">Chưa tải được chi tiết lưu trú. <button className="btn" onClick={() => detail.refetch()}>Thử lại</button></p>}
     <div className="payment-workspace"><div className="payment-main">
       {payable ? <>
         <section className="card payment-choice"><h2>Chọn phương thức thanh toán</h2>
@@ -65,7 +74,7 @@ function PaymentDetails({ id }: { id: string }) {
         {method === 'TRANSFER' ? <BankTransferCard account={TRANSFER_ACCOUNT} amount={amount} reference={reference} orderCode={r.code} secondsLeft={left} /> : <section className="card payment-cash"><h2>Hẹn gặp bạn tại Sứ Hotel</h2><p>Xác nhận đặt phòng và thanh toán {vnd(amount)} bằng tiền mặt tại khách sạn. Thao tác này chưa ghi nhận đã thu tiền.</p><button className="btn primary" disabled={update.isPending || q.isFetching} onClick={() => update.mutate('cash')}>{update.isPending ? 'Đang xác nhận...' : 'Xác nhận trả tiền tại khách sạn'}</button></section>}
       </> : <section className="card payment-result"><div className="payment-result-symbol" aria-hidden="true">{r.paidAmount > 0 ? '✓' : 'i'}</div><h2>{status}</h2>
         {expired && <><p>Thời gian giữ phòng đã kết thúc. Không chuyển khoản theo mã QR cũ. Nếu đã chuyển tiền, giữ biên lai và liên hệ khách sạn để đối soát.</p><Link className="btn primary" to="/search">Tìm phòng lại</Link></>}
-        {r.intent?.method === 'CASH' && r.paidAmount === 0 && r.reservationStatus === 'CONFIRMED' && <p>Đơn đã được xác nhận. Bạn sẽ thanh toán tiền mặt tại khách sạn.</p>}
+        {r.remainingAmount > 0 && r.paidAmount === 0 && r.reservationStatus === 'CONFIRMED' && <p>Đơn đã được xác nhận. Bạn sẽ thanh toán tại khách sạn.</p>}
         {r.paidAmount > 0 && <p>Hệ thống đã ghi nhận {vnd(r.paidAmount)} cho đơn đặt phòng này.</p>}
         {!expired && r.reservationStatus === 'CANCELLED' && <p>Đơn này đã được hủy. Vui lòng tìm phòng để tạo đơn mới.</p>}
       </section>}

@@ -45,11 +45,14 @@ public class CheckOutService {
                 || !java.util.Set.of("CASH", "MOCK_QR", "MOCK_CARD").contains(method == null ? "" : method))
             throw new StayException(400, "INVALID_PAYMENT", "Khoản thu, phương thức hoặc khóa thanh toán không hợp lệ.");
         // Repository validates an existing obligation before inserting, including cross-UC keys.
+        var before = billing.calculate(r);
         boolean created = repo.recordPayment(id, amount, method, key, actor.id(), clock.instant());
         var bill = billing.calculate(r);
         if (created && bill.remainingAmount().signum() < 0)
             throw StayException.conflict("OVERPAYMENT", "Khoản thu vượt số dư cần thanh toán.");
-        if (created) repo.audit(actor.id(), id, "CHECKOUT_PAYMENT", "{}");
+        if (created) repo.audit(actor.id(),id,"CHECKOUT_PAYMENT",
+                "{\"remainingAmount\":"+before.remainingAmount().toPlainString()+"}",
+                "{\"amount\":"+amount.toPlainString()+",\"method\":\""+method+"\",\"remainingAmount\":"+bill.remainingAmount().toPlainString()+"}");
         return bill;
     }
     @Transactional
@@ -60,12 +63,17 @@ public class CheckOutService {
         var bill = billing.calculate(r); bill.requireSettled();
         if(repo.allocatedRefunds(id,null,null).compareTo(repo.refunded(id))>0)
             throw StayException.conflict("PENDING_REFUND","Cần hoàn tất khoản hoàn đang chờ trước khi chốt hóa đơn.");
-        if (repo.assignedRoomIds(id).isEmpty()) throw StayException.conflict("MISSING_ASSIGNMENT", "Đơn không có phòng đang lưu trú.");
+        var assignedRoomIds=repo.assignedRoomIds(id);
+        if (assignedRoomIds.isEmpty()) throw StayException.conflict("MISSING_ASSIGNMENT", "Đơn không có phòng đang lưu trú.");
         Instant now = clock.instant();
         var invoice = repo.closeInvoice(r, bill, "INV-" + UUID.randomUUID(), now);
         repo.requestInvoiceDelivery(invoice.id());
         repo.release(id, now);
-        repo.audit(actor.id(), id, "CHECK_OUT", "{\"invoiceId\":" + invoice.id() + "}");
+        String roomIds=assignedRoomIds.stream().map(String::valueOf)
+                .collect(java.util.stream.Collectors.joining(",","[","]"));
+        repo.audit(actor.id(),id,"CHECK_OUT",
+                "{\"status\":\""+r.status().name()+"\",\"assignedRoomIds\":"+roomIds+"}",
+                "{\"status\":\"CHECKED_OUT\",\"invoiceId\":"+invoice.id()+",\"invoiceStatus\":\"CLOSED\",\"releasedRoomIds\":"+roomIds+"}");
         return new CheckOutResultDTO(id, "CHECKED_OUT", invoice.id(), "CLOSED", bill.grossAmount(), bill.paidAmount(),
                 bill.refundedAmount(), now, "VACANT", "DIRTY");
     }

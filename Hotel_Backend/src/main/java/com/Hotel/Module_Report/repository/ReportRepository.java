@@ -50,36 +50,48 @@ public class ReportRepository {
               ) w ON true WHERE r.branch_id IN (:branches)
             )
             """;
-    private static final String MONEY_EVENTS = """
+    private static final String SCOPED_MONEY_EVENTS = """
             , money_events AS (
               SELECT (i.closed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,r.branch_id,r.report_promotion_id,
-                1::numeric AS "closedInvoiceCount",0::numeric AS "refundCount",
+                1::numeric AS "closedInvoiceCount",0::numeric AS "refundCount",0::numeric AS "adjustmentCount",
                 round(i.room_amount*r.allocation,2) AS "roomAmount",
                 round(i.service_amount*r.allocation,2) AS "serviceAmount",
                 round(i.extras_amount*r.allocation,2) AS "extrasAmount",
                 round(i.discount_amount*r.allocation,2) AS "discountAmount",
                 round(i.tax_amount*r.allocation,2) AS "taxAmount",
-                round(i.total*r.allocation,2) AS "invoiceTotal",0::numeric AS "refundTotal"
+                round(i.total*r.allocation,2) AS "invoiceTotal",0::numeric AS "refundTotal",0::numeric AS "adjustmentTotal"
               FROM hotel.invoices i JOIN scoped r ON r.id=i.reservation_id
               WHERE i.status='CLOSED' AND i.closed_at>=:start AND i.closed_at<:end AND r.matches_type
               UNION ALL
               SELECT (f.completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,r.branch_id,r.report_promotion_id,
-                0,1,0,0,0,0,0,0,round(f.amount*r.allocation,2)
+                0,1,0,0,0,0,0,0,0,round(f.amount*r.allocation,2),0
               FROM hotel.refunds f JOIN scoped r ON r.id=f.reservation_id
               WHERE f.status='DONE' AND f.completed_at>=:start AND f.completed_at<:end AND r.matches_type
+            """;
+    private static final String ADJUSTMENT_EVENT = """
+              UNION ALL
+              SELECT (a.issued_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,r.branch_id,r.report_promotion_id,
+                0,0,1,0,0,0,0,0,0,0,round(a.total*r.allocation,2)
+              FROM hotel.invoice_adjustments a JOIN scoped r ON r.id=a.reservation_id
+              WHERE a.issued_at>=:start AND a.issued_at<:end AND r.matches_type
             )
             """;
-    public static final List<String> REVENUE_METRICS = List.of("closedInvoiceCount","refundCount","roomAmount","serviceAmount",
-            "extrasAmount","discountAmount","taxAmount","invoiceTotal","refundTotal");
+    public static final List<String> REVENUE_METRICS = List.of("closedInvoiceCount","refundCount","adjustmentCount","roomAmount",
+            "serviceAmount","extrasAmount","discountAmount","taxAmount","invoiceTotal","refundTotal","adjustmentTotal");
     public static final List<String> RESERVATION_METRICS = List.of("totalReservations","pendingPaymentCount","confirmedCount",
             "checkedInCount","checkedOutCount","cancelledCount","noShowCount");
     public static final List<String> OCCUPANCY_METRICS = List.of("soldRoomNights","availableRoomNights");
     public static final List<String> PROMOTION_METRICS = List.of("usageCount","reversedUsageCount","discountTotal",
-            "closedInvoiceCount","refundCount","invoiceTotal","refundTotal");
+            "closedInvoiceCount","refundCount","adjustmentCount","invoiceTotal","refundTotal","adjustmentTotal");
 
     private List<ReportFact> facts(String sql, ReportFilter f, List<String> metrics) {
         if (f.branchIds().isEmpty()) return List.of();
         return jdbc.query(sql,params(f),(rs,n) -> fact(rs,metrics));
+    }
+    private String moneyEvents() {
+        boolean hasAdjustments = Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT to_regclass('hotel.invoice_adjustments') IS NOT NULL", Map.of(), Boolean.class));
+        return SCOPED_MONEY_EVENTS + (hasAdjustments ? ADJUSTMENT_EVENT : ")\n");
     }
     private ReportFact fact(ResultSet rs,List<String> keys) throws SQLException {
         Map<String,BigDecimal> values = new LinkedHashMap<>();
@@ -92,7 +104,7 @@ public class ReportRepository {
              LEFT JOIN hotel.promotions p ON p.id=e.report_promotion_id
             """;
     public List<ReportFact> revenue(ReportFilter f) {
-        return facts(SCOPED+MONEY_EVENTS+"""
+        return facts(SCOPED+moneyEvents()+"""
                 SELECT e.*,b.name AS branch_name,p.id AS promotion_id,p.code AS promotion_code,p.name AS promotion_name
                 FROM money_events e
                 """+DIMENSIONS,f,REVENUE_METRICS);
@@ -142,17 +154,19 @@ public class ReportRepository {
                 """,f,OCCUPANCY_METRICS);
     }
     public List<ReportFact> promotions(ReportFilter f) {
-        return facts(SCOPED+MONEY_EVENTS+"""
+        return facts(SCOPED+moneyEvents()+"""
                 , promotion_events AS (
                   SELECT (u.used_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,r.branch_id,u.promotion_id AS report_promotion_id,
                     CASE WHEN u.reversed_at IS NULL THEN 1 ELSE 0 END::numeric AS "usageCount",
                     CASE WHEN u.reversed_at IS NOT NULL THEN 1 ELSE 0 END::numeric AS "reversedUsageCount",
                     CASE WHEN u.reversed_at IS NULL THEN round(u.discount_amount*r.allocation,2) ELSE 0 END AS "discountTotal",
-                    0::numeric AS "closedInvoiceCount",0::numeric AS "refundCount",0::numeric AS "invoiceTotal",0::numeric AS "refundTotal"
+                    0::numeric AS "closedInvoiceCount",0::numeric AS "refundCount",0::numeric AS "adjustmentCount",
+                    0::numeric AS "invoiceTotal",0::numeric AS "refundTotal",0::numeric AS "adjustmentTotal"
                   FROM hotel.promotion_usages u JOIN scoped r ON r.id=u.reservation_id
                   WHERE u.used_at>=:start AND u.used_at<:end AND r.matches_type
                   UNION ALL
-                  SELECT day,branch_id,report_promotion_id,0,0,0,"closedInvoiceCount","refundCount","invoiceTotal","refundTotal"
+                  SELECT day,branch_id,report_promotion_id,0,0,0,"closedInvoiceCount","refundCount","adjustmentCount",
+                    "invoiceTotal","refundTotal","adjustmentTotal"
                   FROM money_events WHERE report_promotion_id IS NOT NULL
                 )
                 SELECT e.*,b.name AS branch_name,p.id AS promotion_id,p.code AS promotion_code,p.name AS promotion_name

@@ -89,6 +89,7 @@ public class RoomChangeService {
         var locked=new HashMap<Long,Room>();
         for(long room:List.of(oldRoom,newRoom).stream().sorted().toList()) locked.put(room,repo.lockRoom(room,r,from));
         var next=locked.get(newRoom);
+        if(next.roomTypeId()!=newType)throw StayException.conflict("ROOM_METADATA_CHANGED","Room type changed while selecting the destination; reload and retry.");
         if(!next.ready() || next.branchId()!=r.branchId()) throw StayException.conflict("ROOM_UNAVAILABLE","Phòng mới không sẵn sàng hoặc sai chi nhánh.");
         if(!repo.enoughCapacity(id,old.roomTypeId(),newType,false)) throw StayException.conflict("INSUFFICIENT_CAPACITY","Phòng mới không đủ sức chứa cho khách trong đơn.");
         if(old.roomTypeId()!=newType && !repo.inventoryAvailable(newType,from,r.checkOut(),1))

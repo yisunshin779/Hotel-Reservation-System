@@ -1,7 +1,21 @@
 spring:
   jpa:
     hibernate:
-      ddl-auto: ${HOTEL_DDL_AUTO:update}
+      ddl-auto: ${HOTEL_DDL_AUTO:none}
 app:
   public-base-url: ${HOTEL_PUBLIC_BASE_URL:http://localhost:8080}
   frontend-base-url: ${HOTEL_FRONTEND_BASE_URL:http://localhost:5173}
+hotel:
+  dev:
+    seed-enabled: ${HOTEL_DEV_SEED_ENABLED:false}
+    demo-password: ${HOTEL_LOCAL_DEMO_PASSWORD:DemoHotel123}
+  reviews:
+    # Project-local development policy. Deployments must configure their own approved policy.
+    max-comment-characters: ${HOTEL_REVIEW_MAX_CHARACTERS:500}
+    forbidden-terms: ${HOTEL_REVIEW_FORBIDDEN_TERMS:địt mẹ,đụ má}
+logging:
+  level:
+    root: INFO
+    org.springframework.jdbc: WARN
+    org.hibernate.SQL: WARN
+    org.springframework.web: INFO

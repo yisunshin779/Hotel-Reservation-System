@@ -13,6 +13,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 public class StayErrors {
     @ExceptionHandler(StayException.class)
     public ResponseEntity<?> domain(StayException e) { return error(e.status(),e.code(),e.getMessage()); }
+    @ExceptionHandler(com.Hotel.Module_DatPhong.entity.BookingReadException.class)
+    public ResponseEntity<?> bookingRead(com.Hotel.Module_DatPhong.entity.BookingReadException e) { return error(e.status(),e.code(),e.getMessage()); }
     @ExceptionHandler({MethodArgumentNotValidException.class,HttpMessageNotReadableException.class,MethodArgumentTypeMismatchException.class})
     public ResponseEntity<?> invalid(Exception e) { return error(400,"INVALID_REQUEST","Dữ liệu gửi lên không hợp lệ."); }
     @ExceptionHandler({DataIntegrityViolationException.class,ConcurrencyFailureException.class})

@@ -15,7 +15,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class GuestReviewService {
     private final JdbcTemplate jdbc;
     private final AccountRepository accounts;
-    public GuestReviewService(JdbcTemplate jdbc, AccountRepository accounts) { this.jdbc=jdbc; this.accounts=accounts; }
+    private final com.Hotel.Module_DanhGia.service.ReviewService reviews;
+    public GuestReviewService(JdbcTemplate jdbc, AccountRepository accounts, com.Hotel.Module_DanhGia.service.ReviewService reviews) {
+        this.jdbc=jdbc; this.accounts=accounts; this.reviews=reviews;
+    }
 
     public record Review(String id, String reservationId, String code, String guestName, String roomTypeName,
                          int rating, String comment, Instant at, String branchName) {}
@@ -61,7 +64,9 @@ public class GuestReviewService {
         var type=jdbc.query("SELECT room_type_id FROM hotel.reservation_details WHERE reservation_id=? ORDER BY id LIMIT 1",
                 (rs,n)->rs.getLong(1),id);
         if (type.isEmpty()) throw new IllegalArgumentException("Không tìm thấy hạng phòng của đơn.");
-        jdbc.update("INSERT INTO hotel.reviews(reservation_id,room_type_id,score,content) VALUES(?,?,?,?)",id,type.get(0),rating,content);
+        String code=jdbc.queryForObject("SELECT code FROM hotel.reservations WHERE id=?",String.class,id);
+        reviews.submit(session,code,new com.Hotel.Module_DanhGia.service.ReviewService.Write(type.get(0),rating,null,null,null,null,content),
+                com.Hotel.Module_NhatKy.repository.AuditRequestMetadata.remoteAddress());
         return jdbc.queryForObject(SELECT+" WHERE r.id=?",(rs,n)->map(rs),id);
     }
     @Transactional(readOnly=true)

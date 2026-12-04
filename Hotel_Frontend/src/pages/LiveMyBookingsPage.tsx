@@ -52,7 +52,7 @@ export default function LiveMyBookingsPage({ feedbackOnly = false }: { feedbackO
       {b.reservationStatus === 'CHECKED_OUT' && <div className="history-feedback">
         {reviews.isPending ? <p>Đang kiểm tra đánh giá...</p> : reviews.error ? <p className="err" role="alert">Chưa tải được đánh giá. <button className="btn" onClick={() => reviews.refetch()}>Thử lại</button></p> : (() => {
           const review = reviews.data?.find(item => item.reservationId === String(b.reservationId))
-          return review ? <div className="history-feedback-saved"><Stars value={review.rating} /><small>Đã gửi đánh giá</small>{review.comment && <p>{review.comment}</p>}</div> : <>
+          return review ? <div className="history-feedback-saved"><Stars value={review.rating} /><small>Đã gửi đánh giá</small>{review.comment && <p>{review.comment}</p>}</div> : b.canReview === false ? <p>Đơn này chưa đủ điều kiện hoặc đã hết hạn gửi đánh giá (30 ngày sau trả phòng).</p> : <>
             <div><h3>Bạn hài lòng với kỳ nghỉ chứ?</h3><p>Chia sẻ trải nghiệm để khách sạn phục vụ tốt hơn.</p></div>
             <button className="btn primary" onClick={() => { setReviewing(b) }}>Viết đánh giá</button>
           </>
