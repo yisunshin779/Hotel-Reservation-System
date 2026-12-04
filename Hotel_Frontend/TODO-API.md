@@ -49,7 +49,7 @@ Nhánh tích hợp: `integration/group-backend-20261204`. Backend nhóm tại `8
 
 ## Cấu hình và kiểm chứng
 
-Xem [README gốc](../README.md) để chạy bộ dev chung, demo và lưu ý Flyway V14/V15 → V41. Không đổi lịch sử Flyway của DB đang dùng nhánh backend nhóm trực tiếp.
+Xem [README gốc](../README.md) để chạy bộ dev chung, demo và lưu ý Flyway: giữ nguyên migration nhóm V8–V39, bổ sung V40/V41 cho giao diện. Database theo lịch sử tích hợp cũ cần chuyển dữ liệu riêng. Không đổi lịch sử Flyway của DB đang dùng nhánh backend nhóm trực tiếp.
 
 Các lượt thử trình duyệt dùng backend/database riêng, không tạo giao dịch thử trong su_hotel_local. Phạm vi gồm công khai/khách/lễ tân/Admin/Manager/dọn phòng, tạo và đổi đơn, hỗ trợ, cash thu/hoàn, walk-in, nhận/trả phòng, dịch vụ, sự cố/bảo trì, giá/ưu đãi/chi nhánh, đánh giá và hóa đơn.
 
