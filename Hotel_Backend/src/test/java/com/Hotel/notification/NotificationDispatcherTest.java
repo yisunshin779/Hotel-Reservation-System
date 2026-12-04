@@ -58,7 +58,7 @@ class NotificationDispatcherTest {
         }
         // V12 adds the outbox worker columns; V9 and V13 add hotel.account and the Account outbox.
         for (String file : List.of("V9__legacy_jpa_tables.sql", "V12__payment_expiry_and_outbox.sql",
-                "V13__account_sessions_audit_outbox.sql", "V16__account_profile_changes.sql", "V19__reservation_cancellation.sql")) {
+                "V13__account_sessions_audit_outbox.sql", "V14__account_profile_changes.sql", "V17__reservation_cancellation.sql")) {
             try (var sql = NotificationDispatcherTest.class.getResourceAsStream("/db/migration/" + file)) {
                 jdbc.execute(new String(sql.readAllBytes(), StandardCharsets.UTF_8));
             }

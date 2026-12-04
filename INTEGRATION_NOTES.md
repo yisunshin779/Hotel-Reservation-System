@@ -1,5 +1,7 @@
 # Guest auth and services integration checkpoint
 
+> **Update (2026-12-04):** Integration with `keep-fixing/hoang_anh` (`83023ec`) is now completed on this branch. Team migrations `V8`–`V39` are preserved unchanged and the two guest/UI migrations below have been allocated to `V40` and `V41`. See [README.md](README.md) and [Hotel_Frontend/TODO-API.md](Hotel_Frontend/TODO-API.md) for current run instructions and status; the note below is kept as pre-merge history.
+
 Branch: `feature/guest-auth-services`
 Base: `bb4924c7c5f732a92f12cd94cdca28e220c4c739` (`main` checked on 2026-12-03, Asia/Bangkok).
 

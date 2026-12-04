@@ -24,7 +24,7 @@ public class NoShowService {
         // Money still held = PAID payments minus refunds already recorded (DONE, or PENDING CASH reserved), e.g. by a
         // UC09 change that shortened the stay. Only that can be retained; the fee itself is recorded in full.
         // refund_total stays cumulative (earlier refunds + the no-show difference) because guard_no_show_refund_total
-        // (V24) and confirmCash compare every PENDING/DONE refund of the reservation against it.
+        // (V22) and confirmCash compare every PENDING/DONE refund of the reservation against it.
         var held=candidate.paid().subtract(candidate.allocatedRefunds());
         if(held.signum()<0)
             throw new BookingReadException(409,"NO_SHOW_REFUND_CONFLICT","Tổng đã hoàn/dành hoàn vượt tổng đã thu; cần đối soát.");

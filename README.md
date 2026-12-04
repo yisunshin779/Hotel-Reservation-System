@@ -44,9 +44,16 @@ Không dùng `down -v` nếu cần giữ dữ liệu. Không commit `.env.dev`, 
 
 ## Nâng cấp database đang có
 
-Database của frontend cũ dùng `V14__amenity_booking_history.sql` và `V15__role_registration_requests.sql`. Bản tích hợp giữ nguyên hai migration này; các migration V14–V39 của nhánh backend nhóm được chuyển thành V16–V41. Database local theo lịch sử V15 này có thể migrate tiếp đến V41 sau khi sao lưu.
+Bản hiện tại giữ nguyên tên và nội dung migration V8–V39 của backend nhóm tại `83023ec`. Hai phần bổ sung của giao diện được đặt ở `V40__amenity_booking_history.sql` và `V41__role_registration_requests.sql`. Database đã chạy đúng migration nhóm đến V39 có thể nâng tiếp V40/V41 sau khi sao lưu và đối chiếu cấu hình.
 
-**Nếu máy đã chạy V14–V39 trực tiếp từ nhánh backend nhóm**, lịch sử Flyway khác bản tích hợp. Hãy dùng database dev mới, riêng biệt (bộ Docker ở trên), hoặc lập phương án chuyển dữ liệu có đối chiếu trước khi đổi backend. Không chạy Flyway repair, sửa checksum, sửa lịch sử migration hoặc xóa dữ liệu để bỏ qua lỗi. Xem thêm [README backend](Hotel_Backend/README.md).
+**Database từng chạy bản tích hợp cũ có amenity ở V14, role requests ở V15 hoặc migration nhóm bị dời sang V16–V41:** chưa được trỏ trực tiếp vào bản này. Việc chuyển dữ liệu local từ lịch sử cũ đang làm dở. Giữ database cũ, dùng database dev mới để thử hoặc chờ hoàn tất chuyển dữ liệu. Không sửa lịch sử Flyway, checksum, chạy repair hay xóa dữ liệu để bỏ qua lỗi.
+
+## Trạng thái bàn giao hiện tại
+
+- Đã nối các màn hình và API được liệt kê bên dưới. Máy mới cần thiết lập database/công cụ theo hướng dẫn; bộ tự cài Windows một lệnh chưa hoàn thiện.
+- Seed development hiện có 5 tài khoản demo, 3 chi nhánh, 9 hạng phòng và 54 phòng trên database trống. Đơn, đánh giá, hóa đơn và dịch vụ mẫu đầy đủ chưa được bổ sung; các danh sách đó có thể trống cho đến khi tạo dữ liệu qua ứng dụng.
+- Mỗi máy dùng database riêng sẽ có cùng dữ liệu mẫu ban đầu, nhưng các giao dịch phát sinh không tự đồng bộ giữa các máy. Chưa có server/database dùng chung.
+- Bộ Docker đã có cấu hình nhưng chưa chạy kiểm chứng container thực tế trên máy phát triển này.
 
 ## API và kiểm tra
 
@@ -74,9 +81,9 @@ Bộ local Windows đã thiết lập trên máy hiện tại: [hướng dẫn b
 
 ## Kiểm chứng bản tích hợp 04/12/2026
 
-- Backend: 341 kiểm thử đạt, gồm nâng database V15 → V41, tạo database dev trống, seed lặp lại và giữ tài khoản/phòng/mật khẩu.
+- Backend (sau khi đồng bộ lại migration): toàn bộ 342/342 kiểm thử đạt (`BUILD SUCCESS`), gồm kiểm tra nguyên trạng 32 migration nhóm (`V8`–`V39`), nâng `V39` → `V41`, database dev trống và seed lặp lại giữ tài khoản/phòng/mật khẩu.
 - Frontend: build và lint các file thay đổi đạt; 14 kiểm thử API errors/QR đạt.
-- Đã chạy bản đóng gói trên PostgreSQL local, giữ nguyên tài khoản, phòng, đơn, lịch dịch vụ và yêu cầu vai trò cũ sau nâng cấp.
+- Bản đóng gói trước khi đồng bộ lại migration đã chạy trên PostgreSQL local và giữ dữ liệu cũ. Việc chuyển database local theo lịch sử tích hợp cũ sang lịch sử nhóm của bản hiện tại chưa hoàn tất.
 - Trình duyệt dùng API thật: đăng nhập 5 vai trò; lọc chi nhánh; báo giá/ưu đãi/đặt cọc; tạo đơn; đọc chi tiết/lịch sử; hủy giữ phòng; kiểm tra giao diện mobile. Giả lập mất phản hồi sau khi server tạo đơn: gửi lại đúng key/quote, chỉ phát sinh 1 đơn.
 - Đăng ký → email vào hộp thư local → xác thực → đăng nhập và tạo hồ sơ khách đã kiểm tra thực tế.
 - Compose đã kiểm tra cấu hình YAML; chưa chạy toàn bộ container trên máy hiện tại vì máy chưa có Docker. Cần xác nhận lượt khởi động Docker đầu tiên trên máy thành viên dùng Docker Desktop.

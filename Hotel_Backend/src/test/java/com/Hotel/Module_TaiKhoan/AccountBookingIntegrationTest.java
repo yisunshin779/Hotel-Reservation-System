@@ -1954,7 +1954,7 @@ class AccountBookingIntegrationTest {
         assertEquals(30, flyway.migrate().migrationsExecuted);
         assertEquals(0, flyway.migrate().migrationsExecuted);
         assertEquals("41", flyway.info().current().getVersion().getVersion());
-        // V37 notifies holds cancelled from now on; a hold expired before the upgrade is not notified retroactively.
+        // V35 notifies holds cancelled from now on; a hold expired before the upgrade is not notified retroactively.
         assertEquals(0, legacy.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests WHERE reservation_id=?", Integer.class, held));
         var preserved=legacy.queryForMap("SELECT * FROM hotel.reviews WHERE id=?",oldReview);
         assertEquals(4,preserved.get("score"));assertEquals(3,preserved.get("cleanliness"));assertEquals(5,preserved.get("service_score"));
@@ -3021,13 +3021,13 @@ class AccountBookingIntegrationTest {
         return db.queryForObject("SELECT md5(coalesce(string_agg(t::text,'|' ORDER BY t.id),'')) FROM hotel."+table+" t",String.class);
     }
 
-    /** OC-26.01 upgrade: legacy-labelled services keep ids, usages and invoices; V39 adds the group-level index. */
+    /** OC-26.01 upgrade: legacy-labelled services keep ids, usages and invoices; V37 adds the group-level index. */
     @Test
     void serviceGroupUniquenessUpgradesLegacyLabelsAndStopsOnConflictsWithoutTouchingData() throws Exception {
         jdbc.execute("CREATE DATABASE service_group_upgrade TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C'");
         var source=new DriverManagerDataSource(PG.getJdbcUrl("postgres","service_group_upgrade"),"postgres","");
         var db=new JdbcTemplate(source);
-        Flyway.configure().dataSource(source).schemas("hotel").target("36").load().migrate();
+        Flyway.configure().dataSource(source).schemas("hotel").target("34").load().migrate();
         long one=db.queryForObject("INSERT INTO hotel.branches(name,address,city) VALUES('Legacy one','A','C') RETURNING id",Long.class);
         long two=db.queryForObject("INSERT INTO hotel.branches(name,address,city) VALUES('Legacy two','A','C') RETURNING id",Long.class);
         long laundry=db.queryForObject("INSERT INTO hotel.services(branch_id,category,name,unit,current_price) VALUES(?,'Giặt ủi','Giặt áo','cái',35000) RETURNING id",Long.class,one);
@@ -3052,17 +3052,17 @@ class AccountBookingIntegrationTest {
         assertEquals("Giặt ủi",db.queryForObject("SELECT category FROM hotel.services WHERE id=?",String.class,laundry));
         assertEquals("MINIBAR",db.queryForObject("SELECT service_group FROM hotel.services WHERE id=?",String.class,minibar));
         assertEquals(services,db.queryForObject(catalogue,String.class),"only the additive service_group column was filled");
-        // The V39 index folds accented Vietnamese capitals even in C, without dropping the accents.
+        // The V37 index folds accented Vietnamese capitals even in C, without dropping the accents.
         assertThrows(org.springframework.dao.DuplicateKeyException.class,()->db.update(
                 "INSERT INTO hotel.services(branch_id,category,service_group,name,unit,current_price) VALUES(?,'LAUNDRY','LAUNDRY','GIẶT ÁO','cái',1)",one));
         db.update("INSERT INTO hotel.services(branch_id,category,service_group,name,unit,current_price) VALUES(?,'LAUNDRY','LAUNDRY','Giat ao','cái',1)",one);
         db.update("INSERT INTO hotel.services(branch_id,category,service_group,name,unit,current_price) VALUES(?,'OTHER','OTHER','Giặt áo','cái',1)",one);
 
-        // Create name conflicts through three historical category spellings before V35 fills service_group.
+        // Create name conflicts through three historical category spellings before V33 fills service_group.
         jdbc.execute("CREATE DATABASE service_group_conflict TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C'");
         var conflictSource=new DriverManagerDataSource(PG.getJdbcUrl("postgres","service_group_conflict"),"postgres","");
         var conflictDb=new JdbcTemplate(conflictSource);
-        Flyway.configure().dataSource(conflictSource).schemas("hotel").target("36").load().migrate();
+        Flyway.configure().dataSource(conflictSource).schemas("hotel").target("34").load().migrate();
         long branch=conflictDb.queryForObject("INSERT INTO hotel.branches(name,address,city) VALUES('Conflict','A','C') RETURNING id",Long.class);
         long oldLabel=conflictDb.queryForObject("INSERT INTO hotel.services(branch_id,category,name,unit,current_price) VALUES(?,'Giặt ủi','Giặt áo','cái',35000) RETURNING id",Long.class,branch);
         long newLabel=conflictDb.queryForObject("INSERT INTO hotel.services(branch_id,category,name,unit,current_price) VALUES(?,'LAUNDRY','giặt áo ','cái',40000) RETURNING id",Long.class,branch);
@@ -3075,11 +3075,11 @@ class AccountBookingIntegrationTest {
         conflictDb.update("INSERT INTO hotel.service_usages(reservation_id,service_id,quantity,unit_price) VALUES(?,?,1,35000)",conflictStay,oldLabel);
         conflictDb.update("INSERT INTO hotel.service_usages(reservation_id,service_id,quantity,unit_price) VALUES(?,?,1,12000)",conflictStay,stoppedWater);
         String conflictUsages=rowsDigest(conflictDb,"service_usages");
-        Flyway.configure().dataSource(conflictSource).schemas("hotel").target("40").load().migrate();
+        Flyway.configure().dataSource(conflictSource).schemas("hotel").target("38").load().migrate();
         String readme=Files.readString(Path.of("README.md")).replace("\r\n","\n");
         int queryStart=readme.indexOf("WITH service_names AS (");
         int queryEnd=readme.indexOf("\n```",queryStart);
-        assertTrue(queryStart>=0 && queryEnd>queryStart,"README must document how to find conflicts before V39");
+        assertTrue(queryStart>=0 && queryEnd>queryStart,"README must document how to find conflicts before V37");
         String preflight=readme.substring(queryStart,queryEnd);
         assertEquals(Set.of(List.of(oldLabel,newLabel,upperLabel),List.of(water,stoppedWater)),
                 Set.copyOf(conflictDb.query(preflight,(rs,row)->List.of((Long[])rs.getArray("service_ids").getArray()))));
@@ -3092,7 +3092,7 @@ class AccountBookingIntegrationTest {
                 &&message.contains(upperLabel+" category='Laundry' active=t usages=0"),message);
         assertTrue(message.contains("service_group=MINIBAR")&&message.contains(stoppedWater+" category='Mini bar' active=f usages=1"),message);
         assertTrue(message.contains("until it returns no conflicts")&&message.contains("active=false does not resolve"),message);
-        assertEquals("40",conflictFlyway.info().current().getVersion().getVersion());
+        assertEquals("38",conflictFlyway.info().current().getVersion().getVersion());
         var serviceIds=List.of(oldLabel,newLabel,upperLabel,water,stoppedWater);
         assertEquals(serviceIds,conflictDb.queryForList("SELECT id FROM hotel.services ORDER BY id",Long.class));
         assertEquals(List.of("Giặt áo","giặt áo ","GIẶT ÁO","Nuoc suoi","NUOC SUOI"),conflictDb.queryForList("SELECT name FROM hotel.services ORDER BY id",String.class));
@@ -3100,7 +3100,7 @@ class AccountBookingIntegrationTest {
         conflictDb.update("UPDATE hotel.services SET active=false WHERE id=?",newLabel);
         message=rootMessage(assertThrows(org.flywaydb.core.api.FlywayException.class,conflictFlyway::migrate));
         assertTrue(message.contains(newLabel+" category='LAUNDRY' active=f usages=0")&&message.contains(stoppedWater+" category='Mini bar' active=f usages=1"),message);
-        assertEquals("40",conflictFlyway.info().current().getVersion().getVersion());
+        assertEquals("38",conflictFlyway.info().current().getVersion().getVersion());
         conflictDb.update("UPDATE hotel.services SET active=true WHERE id=?",newLabel);
         assertEquals(conflictUsages,rowsDigest(conflictDb,"service_usages"));
         assertEquals(0,conflictDb.queryForObject("SELECT count(*) FROM pg_indexes WHERE schemaname='hotel' AND indexname='uq_services_group_name'",Integer.class));
@@ -3110,7 +3110,7 @@ class AccountBookingIntegrationTest {
         assertEquals(List.of(List.of(oldLabel,upperLabel)),
                 conflictDb.query(preflight,(rs,row)->List.of((Long[])rs.getArray("service_ids").getArray())));
         assertThrows(FlywayException.class,conflictFlyway::migrate);
-        assertEquals("40",conflictFlyway.info().current().getVersion().getVersion());
+        assertEquals("38",conflictFlyway.info().current().getVersion().getVersion());
         conflictDb.update("UPDATE hotel.services SET name='Giặt áo chuyên sâu',version=version+1 WHERE id=?",upperLabel);
         assertTrue(conflictDb.queryForList(preflight).isEmpty());
         conflictFlyway.migrate();
@@ -5764,24 +5764,31 @@ class AccountBookingIntegrationTest {
 
 
     @Test
-    void integratesV15LocalDatabaseAndBootstrapsFreshDeveloperDatabaseWithoutLosingData() throws Exception {
+    void upgradesOriginalTeamV39AndBootstrapsFreshDeveloperDatabaseWithoutLosingData() throws Exception {
         try (var connection=PG.getPostgresDatabase().getConnection(); var statement=connection.createStatement()) {
             statement.execute("CREATE DATABASE su_hotel_dev_test");
             statement.execute("CREATE DATABASE su_hotel_dev");
         }
         var source=new org.postgresql.ds.PGSimpleDataSource();
         source.setURL(PG.getJdbcUrl("postgres","su_hotel_dev_test"));
-        var old=org.flywaydb.core.Flyway.configure().dataSource(source).target("15").load();
+        var old=org.flywaydb.core.Flyway.configure().dataSource(source).schemas("hotel").target("39").load();
         old.migrate();
         var local=new org.springframework.jdbc.core.JdbcTemplate(source);
+        assertEquals("39",old.info().current().getVersion().getVersion());
+        assertNull(local.queryForObject("SELECT to_regclass('hotel.amenity_bookings')",String.class));
+        assertNull(local.queryForObject("SELECT to_regclass('hotel.role_registration_requests')",String.class));
+        var teamHistory=local.queryForList("SELECT version,script,checksum FROM hotel.flyway_schema_history WHERE success ORDER BY installed_rank");
         var tx=new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(source));
         var seed=new com.Hotel.config.LocalDevelopmentSeed(local,new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(),"DemoHotel123");
         tx.executeWithoutResult(status->seed.run(null));
         var hash=local.queryForObject("SELECT mat_khau FROM hotel.account WHERE email='khach@example.com'",String.class);
         long rooms=local.queryForObject("SELECT count(*) FROM hotel.rooms",Long.class);
         long accountCount=local.queryForObject("SELECT count(*) FROM hotel.account",Long.class);
-        var migrated=org.flywaydb.core.Flyway.configure().dataSource(source).load();
+        var migrated=org.flywaydb.core.Flyway.configure().dataSource(source).schemas("hotel").load();
         migrated.migrate();migrated.validate();
+        assertEquals(teamHistory,local.queryForList("SELECT version,script,checksum FROM hotel.flyway_schema_history WHERE success AND (version IS NULL OR version::numeric<=39) ORDER BY installed_rank"));
+        assertNotNull(local.queryForObject("SELECT to_regclass('hotel.amenity_bookings')",String.class));
+        assertNotNull(local.queryForObject("SELECT to_regclass('hotel.role_registration_requests')",String.class));
         assertEquals("41",migrated.info().current().getVersion().getVersion());
         assertEquals(rooms,local.queryForObject("SELECT count(*) FROM hotel.rooms",Long.class));
         assertEquals(accountCount,local.queryForObject("SELECT count(*) FROM hotel.account",Long.class));
@@ -5791,7 +5798,7 @@ class AccountBookingIntegrationTest {
 
         var fresh=new org.postgresql.ds.PGSimpleDataSource();
         fresh.setURL(PG.getJdbcUrl("postgres","su_hotel_dev"));
-        org.flywaydb.core.Flyway.configure().dataSource(fresh).load().migrate();
+        org.flywaydb.core.Flyway.configure().dataSource(fresh).schemas("hotel").load().migrate();
         var freshJdbc=new org.springframework.jdbc.core.JdbcTemplate(fresh);
         var freshTx=new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(fresh));
         var freshSeed=new com.Hotel.config.LocalDevelopmentSeed(freshJdbc,new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(),"DemoHotel123");

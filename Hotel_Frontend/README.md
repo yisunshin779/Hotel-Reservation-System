@@ -67,7 +67,7 @@ Bài kiểm tra QR bao gồm tài khoản có số 0 đầu, số tiền, mã th
 Trong menu Chuyến đi của bạn, Đơn của tôi mở danh sách phòng theo tài khoản, có bộ lọc trạng thái đặt phòng/thanh toán, phân trang, sao chép mã và mở chi tiết/thanh toán trực tiếp. Tra cứu bằng mã vẫn nằm trong mục mở rộng dưới danh sách.
 Lịch dịch vụ của tôi lấy dữ liệu từ backend. Đặt lịch mới cần chọn chi nhánh, được lưu qua /api/v1/amenity-bookings và xem lại sau khi đăng nhập trên thiết bị khác. Hủy yêu cầu đang PENDING chuyển thành CANCELLED và giữ lịch sử. Dữ liệu cũ trong localStorage vẫn hiển thị riêng dưới mục Lịch cũ trên thiết bị này; chế độ demo tiếp tục lưu trên trình duyệt.
 Thanh toán phòng dựa vào giao dịch PAID và hoàn tiền DONE, dùng tổng hóa đơn CLOSED nếu đã có. QR chuyển khoản thật chưa tự đối soát nên không được tự gắn PAID. Yêu cầu dịch vụ chưa có báo giá/thu tiền; hiển thị Chưa phát sinh thanh toán, không hiển thị giả giá 0 hoặc đã thu tiền.
-Backend cần Flyway V14. Các API lịch sử không nhận accountId/userId từ phía khách để chọn chủ đơn.
+Backend cần Flyway V40. Các API lịch sử không nhận accountId/userId từ phía khách để chọn chủ đơn.
 
 ## Demo phân quyền bằng backend thật trên máy local
 
@@ -85,4 +85,4 @@ Chọn Khách hàng / Lễ tân / Quản lý / Dọn phòng / Admin trước khi
 
 POST /api/v1/auth/register nhận thêm role, branchId (nhân viên), reason (mọi vai trò nội bộ). Khách xác thực email và được tạo hồ sơ đặt phòng như cũ. Người đăng ký nội bộ mang ROLE_APPLICANT, phải xác thực email và được duyệt; không có hồ sơ nghiệp vụ hoặc JWT sử dụng được trong lúc chờ. Email xác thực dùng outbox hiện có (local xem tại http://localhost:8025).
 
-Admin mở Dashboard → Quản lý tài khoản → Yêu cầu đăng ký vai trò để xem chi nhánh/thông tin công tác, duyệt hoặc từ chối kèm lý do. Quyền nghiệp vụ, chi nhánh, liên kết tài khoản và nhật ký duyệt được ghi trong một transaction. Tài khoản chưa xác thực email, chi nhánh ngừng hoạt động hoặc email đã có hồ sơ nghiệp vụ trùng sẽ không được tự động cấp quyền. Yêu cầu đã xử lý không được duyệt lại. Backend cần Flyway V15.
+Admin mở Dashboard → Quản lý tài khoản → Yêu cầu đăng ký vai trò để xem chi nhánh/thông tin công tác, duyệt hoặc từ chối kèm lý do. Quyền nghiệp vụ, chi nhánh, liên kết tài khoản và nhật ký duyệt được ghi trong một transaction. Tài khoản chưa xác thực email, chi nhánh ngừng hoạt động hoặc email đã có hồ sơ nghiệp vụ trùng sẽ không được tự động cấp quyền. Yêu cầu đã xử lý không được duyệt lại. Backend cần Flyway V41.

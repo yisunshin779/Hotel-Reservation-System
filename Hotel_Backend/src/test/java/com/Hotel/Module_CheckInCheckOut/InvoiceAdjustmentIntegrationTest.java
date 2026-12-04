@@ -49,7 +49,7 @@ class InvoiceAdjustmentIntegrationTest {
         r.add("spring.datasource.username", () -> "postgres");
         r.add("spring.datasource.password", () -> "");
         // Built before the context starts. These SQL files are the V8 baseline, so mark V8 and apply every
-        // later migration; the startup schema gate now requires the current V37/V38 contracts too.
+        // later migration; the startup schema gate now requires the current V35/V36 contracts too.
         var dataSource = new DriverManagerDataSource(PG.getJdbcUrl("postgres", "postgres"), "postgres", "");
         var jdbc = new JdbcTemplate(dataSource);
         for (String file : List.of("01_schema.sql", "02_operations.sql", "05_checkin_checkout.sql",

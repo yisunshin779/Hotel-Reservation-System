@@ -103,59 +103,63 @@ public class SchemaCompatibilityCheck implements SmartInitializingSingleton {
         }
         paymentAndOutbox(schema, problems);
         if (canonical) {
+            if(!schema.hasTable("amenity_bookings"))
+                problems.add("Guest amenity history needs Flyway V40__amenity_booking_history.sql");
+            if(!schema.hasTable("role_registration_requests"))
+                problems.add("Role approval requests need Flyway V41__role_registration_requests.sql");
             if((schema.hasTable("services")&&(!schema.hasColumn("services","service_group")
                     ||!schema.hasConstraint("services","services_service_group_valid")))
                     ||(schema.hasTable("promotions")&&(!schema.hasColumn("promotions","customer_scope")
                     ||!schema.hasConstraint("promotions","promotions_customer_scope_valid")))
                     ||(schema.hasTable("stay_guests")&&!schema.hasColumn("stay_guests","verification_valid"))
                     ||(schema.hasTable("reservations")&&!schema.hasTrigger("reservations","guard_active_reservation_branch")))
-                problems.add("Open reservation, service and promotion rules need Flyway V37__open_oc_business_rules.sql");
+                problems.add("Open reservation, service and promotion rules need Flyway V35__open_oc_business_rules.sql");
             if(!schema.hasTable("support_requests"))problems.add("Canonical support requests need hotel.support_requests (apply Flyway V8 / Hotel_Database/sql/01_schema.sql)");
             if(!schema.hasTable("reviews")||!schema.hasColumn("reviews","location_score")||!schema.hasColumn("reviews","amenities_score")
                     ||!schema.hasConstraint("reviews","ck_reviews_location_score")||!schema.hasConstraint("reviews","ck_reviews_amenities_score"))
-                problems.add("Canonical review criteria need Flyway V33__review_criteria.sql");
+                problems.add("Canonical review criteria need Flyway V31__review_criteria.sql");
             if(!schema.hasTable("room_issues") || !schema.hasTrigger("room_issues","guard_room_issue_history"))
-                problems.add("Canonical housekeeping issues need Flyway V32__housekeeping_room_issues.sql");
+                problems.add("Canonical housekeeping issues need Flyway V30__housekeeping_room_issues.sql");
             if(schema.hasTable("room_maintenance")&&(!schema.hasColumn("room_maintenance","version")
                     ||!schema.hasColumn("room_maintenance","started_at")||!schema.hasColumn("room_maintenance","closed_by")
                     ||!schema.hasColumn("room_maintenance","close_kind")||!schema.hasTrigger("room_maintenance","guard_maintenance_history")))
-                problems.add("Canonical maintenance management needs Flyway V31__room_maintenance_management.sql");
+                problems.add("Canonical maintenance management needs Flyway V29__room_maintenance_management.sql");
             if(schema.hasTable("pricing_rules")&&(!schema.hasColumn("pricing_rules","version")
                     ||!schema.hasColumn("pricing_rules","replaces_rule_id")||!schema.hasColumn("pricing_rules","expired_at")
                     ||!schema.hasConstraint("pricing_rules","ck_pricing_expired_inactive")))
-                problems.add("Canonical seasonal price management needs Flyway V30__seasonal_price_management.sql");
+                problems.add("Canonical seasonal price management needs Flyway V28__seasonal_price_management.sql");
             if(schema.hasTable("promotions")&&!schema.hasColumn("promotions","version"))
-                problems.add("Canonical promotion management needs Flyway V29__promotion_management.sql");
+                problems.add("Canonical promotion management needs Flyway V27__promotion_management.sql");
             if(schema.hasTable("account_audit_logs") && (!schema.hasColumn("account_audit_logs","ip")
                     || !schema.columnAllowsNull("account_audit_logs","target_account_id")))
-                problems.add("Canonical authentication audit needs Flyway V28__security_audit_context.sql");
+                problems.add("Canonical authentication audit needs Flyway V26__security_audit_context.sql");
             if(schema.hasTable("audit_logs") && (!schema.hasTrigger("audit_logs","guard_audit_history")
                     || !schema.hasTrigger("account_audit_logs","guard_account_audit_history")))
-                problems.add("Canonical audit history needs Flyway V27__append_only_audit.sql");
+                problems.add("Canonical audit history needs Flyway V25__append_only_audit.sql");
             if(schema.hasTable("services") && (!schema.hasColumn("services","version") || !schema.hasValidIndex("uq_services_normalized_name")))
-                problems.add("Canonical service catalogue needs Flyway V26__service_catalogue_management.sql");
-            if(schema.hasTable("branches") && (!schema.hasColumn("branches","version") || !schema.hasValidIndex("uq_branches_name_normalized")))problems.add("Canonical branch management needs Flyway V25__branch_management.sql");
+                problems.add("Canonical service catalogue needs Flyway V24__service_catalogue_management.sql");
+            if(schema.hasTable("branches") && (!schema.hasColumn("branches","version") || !schema.hasValidIndex("uq_branches_name_normalized")))problems.add("Canonical branch management needs Flyway V23__branch_management.sql");
             if(!schema.hasTable("no_show_outcomes") || !schema.hasTable("no_show_refunds")) {
-                problems.add("Canonical no-show refund handling needs Flyway V24__no_show_processing.sql");
+                problems.add("Canonical no-show refund handling needs Flyway V22__no_show_processing.sql");
             }
             if(schema.hasTable("reservations") && !schema.hasColumn("reservations","arrival_deadline")) {
-                problems.add("Canonical late arrival extension needs Flyway V23__late_arrival_deadline.sql");
+                problems.add("Canonical late arrival extension needs Flyway V21__late_arrival_deadline.sql");
             }
             if(schema.hasTable("reservation_guest_contacts") && !schema.columnAllowsNull("reservation_guest_contacts","email"))
-                problems.add("Canonical walk-in contact needs Flyway V34__walk_in_optional_contact_email.sql");
+                problems.add("Canonical walk-in contact needs Flyway V32__walk_in_optional_contact_email.sql");
             if(schema.hasFunction("available_count(bigint,date)") && !schema.functionCalls("available_count(bigint,date)","r.active AND r.deleted_at IS NULL AND m.active"))
-                problems.add("Canonical room deactivation inventory needs Flyway V35__inactive_room_inventory.sql");
+                problems.add("Canonical room deactivation inventory needs Flyway V33__inactive_room_inventory.sql");
             if(schema.hasTable("room_types") && (!schema.hasColumn("room_types","version") || !schema.hasConstraint("room_types","ck_room_type_version")))
-                problems.add("Canonical room catalogue needs Flyway V36__room_catalogue_version.sql");
+                problems.add("Canonical room catalogue needs Flyway V34__room_catalogue_version.sql");
             if(!schema.hasTable("reservation_guest_contacts") || !schema.hasTable("promotion_room_types")
                     || (schema.hasTable("reservations") && !schema.hasColumn("reservations","booking_payment_mode"))
                     || (schema.hasTable("booking_hold_requests") && (!schema.hasColumn("booking_hold_requests","request_kind")
                         || !schema.hasColumn("booking_hold_requests","confirmation_hash") || !schema.hasColumn("booking_hold_requests","confirmation_response")
                         || !schema.hasTrigger("booking_hold_requests","guard_confirmation_request")))) {
-                problems.add("Canonical booking confirmation needs Flyway V22__booking_confirmation.sql");
+                problems.add("Canonical booking confirmation needs Flyway V20__booking_confirmation.sql");
             }
             if(schema.hasTable("reservation_cancellations") && schema.hasConstraint("reservation_cancellations","reservation_cancellations_reason_check")) {
-                problems.add("UC10 cancellation reason is optional (apply Flyway V21__optional_cancellation_reason.sql)");
+                problems.add("UC10 cancellation reason is optional (apply Flyway V19__optional_cancellation_reason.sql)");
             }
             if(!schema.hasTable("reservation_changes") || !schema.hasTable("reservation_change_refunds")
                     || (schema.hasTable("reservation_changes") && !schema.hasTrigger("reservation_changes","guard_change_history"))
@@ -165,35 +169,35 @@ public class SchemaCompatibilityCheck implements SmartInitializingSingleton {
                         || !schema.hasTrigger("reservations","guard_original_discount")))
                     || (schema.hasTable("booking_hold_requests") && (!schema.hasColumn("booking_hold_requests","initial_request")
                         || !schema.hasTrigger("booking_hold_requests","snapshot_hold_request")))) {
-                problems.add("Canonical reservation changes need Flyway V20__reservation_changes.sql");
+                problems.add("Canonical reservation changes need Flyway V18__reservation_changes.sql");
             }
             for(String table:List.of("reservation_cancellations","reservation_notice_requests")) {
-                if(!schema.hasTable(table))problems.add("Canonical cancellation needs hotel."+table+" (apply Flyway V19__reservation_cancellation.sql)");
+                if(!schema.hasTable(table))problems.add("Canonical cancellation needs hotel."+table+" (apply Flyway V17__reservation_cancellation.sql)");
             }
             if(schema.hasTable("reservation_cancellations") && (!schema.hasTrigger("reservation_cancellations","guard_cancellation_outcome")
                     || (schema.hasTable("refunds") && !schema.hasTrigger("refunds","guard_cancellation_refund")))) {
-                problems.add("Canonical cancellation needs enabled outcome/refund guards (apply Flyway V19__reservation_cancellation.sql)");
+                problems.add("Canonical cancellation needs enabled outcome/refund guards (apply Flyway V17__reservation_cancellation.sql)");
             }
             if(!schema.hasTable("room_cancellation_policies") || (schema.hasTable("reservation_details")
                     && (!schema.hasColumn("reservation_details","free_cancel_hours")
                         || !schema.hasColumn("reservation_details","cancellation_fee_percent")
                         || !schema.hasTrigger("reservation_details","snapshot_cancellation_policy")))
                     || !schema.hasFunction("snapshot_cancellation_policy()")) {
-                problems.add("Canonical reservation details need Flyway V18__cancellation_policy_snapshot.sql");
+                problems.add("Canonical reservation details need Flyway V16__cancellation_policy_snapshot.sql");
             }
             if(schema.hasTable("room_types")&&!schema.hasTrigger("room_types","default_room_cancellation_policy"))
-                problems.add("Canonical cancellation defaults need Flyway V38__cancellation_policy_defaults.sql");
+                problems.add("Canonical cancellation defaults need Flyway V36__cancellation_policy_defaults.sql");
             if(schema.hasTable("reservation_notice_requests")&&!schema.functionCalls("expire_holds()","reservation_notice_requests"))
-                problems.add("Hold-expiry customer notices need Flyway V39__hold_expiry_notice.sql");
+                problems.add("Hold-expiry customer notices need Flyway V37__hold_expiry_notice.sql");
             if(!schema.hasTable("room_no_show_policies") || (schema.hasTable("reservation_details")
                     && (!schema.hasColumn("reservation_details","no_show_fee_nights")
                         || !schema.hasTrigger("reservation_details","snapshot_no_show_policy"))))
-                problems.add("Room-type no-show policies need Flyway V40__room_type_no_show_policy.sql");
+                problems.add("Room-type no-show policies need Flyway V38__room_type_no_show_policy.sql");
             if(schema.hasTable("services") && !schema.hasValidIndex("uq_services_group_name"))
-                problems.add("Service names unique per canonical group need Flyway V41__service_name_unique_per_group.sql");
+                problems.add("Service names unique per canonical group need Flyway V39__service_name_unique_per_group.sql");
             if (schema.hasTable("room_types") && (!schema.hasColumn("room_types", "view_description")
                     || !schema.hasColumn("room_types", "images"))) {
-                problems.add("Canonical room search needs Flyway V17__room_description.sql");
+                problems.add("Canonical room search needs Flyway V15__room_description.sql");
             }
             for (String table : List.of("account", "account_user_links", "booking_hold_requests")) {
                 if (!schema.hasTable(table)) {
@@ -217,7 +221,7 @@ public class SchemaCompatibilityCheck implements SmartInitializingSingleton {
             if (!schema.hasColumn("account", "dia_chi") || !schema.hasColumn("account", "quoc_tich")
                     || (schema.hasTable("verification_token") && !schema.hasColumn("verification_token", "pending_email"))
                     || (schema.hasTable("customers") && !schema.hasColumn("customers", "address"))) {
-                problems.add("Account profile/email changes need Flyway V16__account_profile_changes.sql");
+                problems.add("Account profile/email changes need Flyway V14__account_profile_changes.sql");
             }
         }
         if (!basicAuth && !canonical) {
@@ -254,7 +258,7 @@ public class SchemaCompatibilityCheck implements SmartInitializingSingleton {
             List<String> missing = WORKER_COLUMNS.stream().filter(column -> !schema.hasColumn(table, column)).toList();
             if (!missing.isEmpty()) {
                 problems.add("hotel." + table + " lacks outbox worker columns " + String.join(", ", missing)
-                        + ("reservation_notice_requests".equals(table)?" (apply Flyway V19__reservation_cancellation.sql)":V12));
+                        + ("reservation_notice_requests".equals(table)?" (apply Flyway V17__reservation_cancellation.sql)":V12));
             }
         }
     }

@@ -1,4 +1,6 @@
 spring:
+  flyway:
+    enabled: ${HOTEL_FLYWAY_ENABLED:true}
   jpa:
     hibernate:
       ddl-auto: ${HOTEL_DDL_AUTO:none}

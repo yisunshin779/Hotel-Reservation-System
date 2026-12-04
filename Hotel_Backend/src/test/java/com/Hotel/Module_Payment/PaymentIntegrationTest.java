@@ -365,9 +365,9 @@ class PaymentIntegrationTest {
 
     @Test void expiryQueuesOneNoticeWithTheCancellationAndRepeatedOrConcurrentRunsDoNotDuplicateIt() throws Exception {
         addRooms(1);
-        jdbc.update("INSERT INTO hotel.promotions(code,name,kind,amount,starts_at,ends_at) VALUES('V39','V39','FIXED',10,now()-interval '1 day',now()+interval '1 day')");
+        jdbc.update("INSERT INTO hotel.promotions(code,name,kind,amount,starts_at,ends_at) VALUES('V37','V37','FIXED',10,now()-interval '1 day',now()+interval '1 day')");
         long id=jdbc.queryForObject("SELECT hotel.make_reservation(1,1,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date+2,"
-            +"'[{\"room_type_id\":1,\"quantity\":1}]'::jsonb,?,false,'ONLINE','V39')",Long.class,"EXP-"+UUID.randomUUID());
+            +"'[{\"room_type_id\":1,\"quantity\":1}]'::jsonb,?,false,'ONLINE','V37')",Long.class,"EXP-"+UUID.randomUUID());
         var qr=select(id,PaymentMethod.QR,PaymentPlan.FULL);
         long live=reservation(); // still inside its hold: neither cancelled nor notified
         expireNow(id);

@@ -56,7 +56,7 @@ public class BranchService {
         if(!before.active())return before;
         if(expectedVersion==null||expectedVersion<0)throw new BranchValidationException(400,Map.of("expectedVersion","Cần phiên bản chi nhánh hiện tại."));
         if(before.version()!=expectedVersion)throw new BookingReadException(409,"STALE_BRANCH_VERSION","Chi nhánh đã thay đổi; vui lòng tải lại.");
-        // The branch row is locked FOR UPDATE above; V37's guard takes FOR SHARE on it before a reservation is
+        // The branch row is locked FOR UPDATE above; V35's guard takes FOR SHARE on it before a reservation is
         // created, so the list cannot miss a booking committed while this request runs.
         // The decision, the total and the listed rows come from one statement (one snapshot, one fixed instant).
         var blocking=repository.reservationsBlockingDeactivation(id,MAX_LISTED_RESERVATIONS);
