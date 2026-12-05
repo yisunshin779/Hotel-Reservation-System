@@ -38,6 +38,12 @@ export interface CleaningRoom {
   roomId: number; roomNumber: string; floor: number; occupancy: string
   cleaningStatus: 'DIRTY' | 'CLEANING' | 'READY'; version: number; maintained: boolean
 }
+export interface HousekeepingWorker { id: number; name: string }
+export interface HousekeepingAssignment {
+  id: number; roomId: number; roomNumber: string; floor: number; occupancy: string
+  cleaningStatus: CleaningRoom['cleaningStatus']; version: number; maintained: boolean
+  assigneeId: number; assigneeName: string; assignedAt: string; startedAt: string | null
+}
 export type ReportType = 'revenue' | 'occupancy' | 'reservations' | 'promotions'
 export interface ReportFilter {
   from: string; to: string; branchId?: number; groupBy: 'DAY' | 'WEEK' | 'MONTH'
@@ -89,6 +95,15 @@ export const LiveApi = {
   },
   async rooms(): Promise<CleaningRoom[]> {
     return (await api.get('/v1/housekeeping/rooms')).data
+  },
+  async housekeepingWorkers(): Promise<HousekeepingWorker[]> {
+    return (await api.get('/v1/housekeeping/rooms/workers')).data
+  },
+  async housekeepingAssignments(): Promise<HousekeepingAssignment[]> {
+    return (await api.get('/v1/housekeeping/rooms/assignments')).data
+  },
+  async assignHousekeepingRoom(room: CleaningRoom, workerId: number): Promise<void> {
+    await api.post('/v1/housekeeping/rooms/' + room.roomId + '/assign', { workerId, expectedVersion: room.version })
   },
   async clean(room: CleaningRoom): Promise<void> {
     if (room.occupancy !== 'VACANT' || room.cleaningStatus === 'READY') throw new Error('Phòng chưa thể chuyển trạng thái dọn.')

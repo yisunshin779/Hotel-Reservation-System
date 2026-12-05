@@ -357,10 +357,14 @@ body { background: var(--bg); color: var(--ink); }
   font-size: 14px; font-weight: 600; box-shadow: 0 2px 0 rgb(139 87 32 / 8%);
 }
 .page .guide-jump a:hover { background: #f8e0b6; border-color: #9b6027; }
-.top nav > a { font-weight: 600; background: #fff6e7; border: 1px solid #e1c59f; color: #784717; }
-.top nav > a:hover, .top nav > a.active { background: #f8e0b6; border-color: #bb8748; color: #6b3b12; }
-.top nav > .dd > .dd-btn { font-weight: 600; color: #70451f; border: 1px solid #e5d3b9; background: #fffaf2; }
-.top nav > .dd > .dd-btn:hover, .top nav > .dd > .dd-btn.open { background: #f8e0b6; border-color: #bb8748; }
+.top nav > a, .top nav > .dd > .dd-btn {
+  display: inline-flex; align-items: center; min-height: 44px;
+  font-weight: 600; color: #70451f; border: 1px solid #e5d3b9; background: #fffaf2;
+}
+.top nav > a:hover, .top nav > a.active,
+.top nav > .dd > .dd-btn:hover, .top nav > .dd > .dd-btn.open {
+  background: #f8e0b6; border-color: #bb8748; color: #6b3b12;
+}
 @media (max-width: 1000px) { .home .explore { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
   .home .explore { grid-template-columns: minmax(0, 1fr); }
@@ -377,8 +381,8 @@ body { background: var(--bg); color: var(--ink); }
 @media (max-width: 600px) {
   .top { height: auto; min-height: 64px; flex-wrap: wrap; padding: 10px 12px; gap: 8px; }
   .top > .logo { flex: 1; margin-right: 0; }
-  .top > nav { order: 2; flex: 0 0 100%; gap: 6px; justify-content: stretch; }
-  .top nav > .dd { flex: 1; min-width: 0; }
+  .top > nav { order: 2; flex: 0 0 100%; gap: 6px; justify-content: stretch; flex-wrap: wrap; }
+  .top nav > .dd { flex: 1 1 calc(50% - 6px); min-width: 0; }
   .top nav > .dd > .dd-btn { width: 100%; justify-content: center; gap: 5px; padding: 9px 8px; font-size: 13px; white-space: nowrap; }
-  .top nav > a { flex: none; padding: 9px 10px; font-size: 13px; white-space: nowrap; }
+  .top nav > a { flex: 1 1 calc(50% - 6px); justify-content: center; padding: 9px 10px; font-size: 13px; white-space: nowrap; text-align: center; }
 }

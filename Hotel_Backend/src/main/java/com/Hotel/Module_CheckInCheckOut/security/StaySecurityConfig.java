@@ -46,6 +46,7 @@ public class StaySecurityConfig {
                         "/api/reservations/*/checkout/refunds",
                         "/api/reservations/*/checkout/refunds/*/confirm-cash").hasAnyRole("ADMIN","MANAGER","RECEPTIONIST")
                     .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/housekeeping/rooms","/api/v1/housekeeping/rooms/**").hasAnyRole("HOUSEKEEPING","RECEPTIONIST")
+                    .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/housekeeping/rooms/*/assign").hasRole("RECEPTIONIST")
                     .requestMatchers("/api/v1/housekeeping/rooms/**").hasRole("HOUSEKEEPING")
                     .requestMatchers("/api/reservations/*/checkout/invoice/adjustments",
                                      "/api/reservations/*/checkout/invoice/adjustments/**").hasRole("ADMIN")

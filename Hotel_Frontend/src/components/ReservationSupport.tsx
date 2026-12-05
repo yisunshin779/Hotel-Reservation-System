@@ -12,15 +12,17 @@ export default function ReservationSupport({ code }: { code: string }) {
   const query = useQuery({ queryKey: ['operations', user.id, 'support', code], queryFn: () => Ops.support(code), refetchInterval: 15000 })
   const [draft, setDraft] = useState({ type: 'ROOM', title: '', content: '' })
   const create = useCommand(() => Ops.createSupport(code, draft), () => setDraft({ ...draft, title: '', content: '' }))
-  return <section className="card op-page"><h2>Hỗ trợ kỳ nghỉ</h2>
-    <State pending={query.isPending} error={query.error} retry={() => query.refetch()} />
-    {query.data?.map(request => <SupportThread key={request.id + ':' + request.status} request={request} />)}
-    {query.data?.length === 0 && <p>Chưa có yêu cầu hỗ trợ cho đơn này.</p>}
-    <details><summary>Gửi yêu cầu hỗ trợ</summary><form className="op-form" onSubmit={e => { e.preventDefault(); if (!create.isPending) create.mutate(undefined) }}>
+  return <section className="op-page"><div className="card"><h2>Gửi yêu cầu tới lễ tân</h2><p>Mã đơn: <strong>{code}</strong></p>
+    <form className="op-form" onSubmit={e => { e.preventDefault(); if (!create.isPending) create.mutate(undefined) }}>
       <fieldset disabled={create.isPending}><label>Nhóm yêu cầu<SelectField value={draft.type} onChange={e => setDraft({ ...draft, type: e.target.value })}>{Object.entries(TYPES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</SelectField></label>
         <label>Tiêu đề<input required maxLength={180} value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
         <label>Nội dung<textarea aria-label="Nội dung" required rows={4} value={draft.content} onChange={e => setDraft({ ...draft, content: e.target.value })} /></label>
-      </fieldset><Result command={create} message="Đã gửi yêu cầu tới lễ tân." /><button className="btn primary" disabled={create.isPending || !draft.title.trim() || !draft.content.trim()}>Gửi yêu cầu</button></form></details>
+      </fieldset><Result command={create} message="Đã gửi yêu cầu tới lễ tân." /><button className="btn primary" disabled={create.isPending || !draft.title.trim() || !draft.content.trim()}>Gửi yêu cầu</button></form></div>
+    <div className="op-page"><h2>Yêu cầu và phản hồi</h2>
+      <State pending={query.isPending} error={query.error} retry={() => query.refetch()} />
+      {query.data?.map(request => <SupportThread key={request.id + ':' + request.status} request={request} />)}
+      {query.data?.length === 0 && <p>Chưa có yêu cầu hỗ trợ cho đơn này.</p>}
+    </div>
   </section>
 }
 export function SupportThread({ request, staff = false }: { request: Support; staff?: boolean }) {

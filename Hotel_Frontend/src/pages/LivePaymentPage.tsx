@@ -1,5 +1,4 @@
 import ReservationActions from '../components/ReservationActions'
-import ReservationSupport from '../components/ReservationSupport'
 import ReservationReview from '../components/ReservationReview'
 import { Ops, download } from '../api/operations'
 import { api } from '../api/client'
@@ -107,7 +106,7 @@ function PaymentDetails({ id }: { id: string }) {
     {detail.data && <>{!expired && <ReservationActions code={id} detail={detail.data} />}
       {detail.data.actions.includes('INVOICE') && <section className="card"><h2>Hóa đơn kỳ nghỉ</h2><button className="btn" disabled={invoice.isPending} onClick={() => invoice.mutate(undefined)}>Tải hóa đơn</button><Result command={invoice} message="Đã tải hóa đơn." /></section>}
       {detail.data.reservation.status === 'CHECKED_OUT' && <ReservationReview code={id} detail={detail.data} />}
-      <ReservationSupport code={id} />
+      <p><Link className="btn" to={'/support?booking=' + encodeURIComponent(id)}>Gửi yêu cầu hỗ trợ</Link></p>
     </>}
   </div>
 }

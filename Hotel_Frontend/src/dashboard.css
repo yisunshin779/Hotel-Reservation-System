@@ -32,6 +32,9 @@
   background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line);
 }
 .dsh-crumb { font-weight: 600; flex: 1; }
+.dsh-branch-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 9px 24px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--pri) 7%, var(--card)); }
+.dsh-branch-banner span { color: var(--mut); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.dsh-branch-banner strong { color: var(--pri); font-size: 15px; }
 .dsh-burger { display: none; width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font-size: 18px; cursor: pointer; }
 .dsh-scrim { display: none; }
 .dsh-main { width: 100%; max-width: 1200px; margin: 0 auto; padding: 26px 24px 60px; }
@@ -86,6 +89,7 @@
   .dsh-scrim { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, 0.5); opacity: 0; pointer-events: none; transition: opacity 0.3s; }
   .dsh-scrim.show { opacity: 1; pointer-events: auto; }
   .dsh-top { padding: 0 14px; }
+  .dsh-branch-banner { padding: 9px 14px; gap: 4px 10px; }
   .dsh-main { padding: 18px 14px 50px; }
   .occ-row { grid-template-columns: 1fr; gap: 6px; }
 }
@@ -144,6 +148,8 @@
 .house-status { width: fit-content; padding: 5px 10px; border-radius: 99px; background: #fff1df; color: #87501f; font-size: 12px; font-weight: 600; }
 .house-status.cleaning { background: #f6eadf; color: #82552f; }
 .house-card .btn { white-space: nowrap; }
+.house-assignment-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.house-assignment-controls .su-field { flex: 1 1 180px; width: auto; min-width: min(180px, 100%); max-width: 100%; }
 .house-empty { display: grid; gap: 6px; padding: 24px; }
 .house-empty span { color: var(--mut); }
 @media (max-width: 700px) {

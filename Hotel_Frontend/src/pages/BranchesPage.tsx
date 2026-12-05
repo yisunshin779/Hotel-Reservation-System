@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import PageHead from '../components/PageHead'
 import Icon from '../components/Icon'
+import { useAuth } from '../store/auth'
 
 const BRANCHES = [
   {
@@ -24,11 +25,13 @@ const BRANCHES = [
 ]
 
 export default function BranchesPage() {
+  const role = useAuth(state => state.user?.role)
+  const staff = !!role && role !== 'guest'
   return (
     <>
       <PageHead
         title="Chi nhánh"
-        sub="Ba chi nhánh với cùng một tiêu chuẩn phục vụ. Chọn nơi bạn muốn đến để xem phòng trống."
+        sub={staff ? 'Tìm hiểu ba chi nhánh và thông tin liên hệ của Sứ Hotel.' : 'Ba chi nhánh với cùng một tiêu chuẩn phục vụ. Chọn nơi bạn muốn đến để xem phòng trống.'}
         crumbs={[{ to: '/', label: 'Trang chủ' }, { label: 'Chi nhánh' }]}
       />
       <div className="bgrid branch-grid motion-stagger">
@@ -49,7 +52,7 @@ export default function BranchesPage() {
               <ul className="bpoints">
                 {b.points.map((p) => <li key={p}><Icon name="check" size={16} />{p}</li>)}
               </ul>
-              <Link className="btn primary branch-cta" to="/search" state={{ branchId: b.id }}>Xem phòng trống <span aria-hidden="true">→</span></Link>
+              {!staff && <Link className="btn primary branch-cta" to="/search" state={{ branchId: b.id }}>Xem phòng trống <span aria-hidden="true">→</span></Link>}
             </div>
           </article>
         ))}

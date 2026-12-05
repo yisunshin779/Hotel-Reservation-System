@@ -9,6 +9,7 @@ import jakarta.validation.constraints.PositiveOrZero;
 import java.util.List;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -33,6 +34,22 @@ public class HousekeepingController {
     public record CleaningRequest(@NotNull RoomCleaningStatus expectedStatus, @NotNull @PositiveOrZero Integer expectedVersion,
                                   @NotNull RoomCleaningStatus cleaningStatus) {}
     public record CleaningResponse(long roomId, RoomCleaningStatus cleaningStatus, int version, boolean changed) {}
+    public record AssignmentRequest(@NotNull Long workerId,@NotNull @PositiveOrZero Integer expectedVersion) {}
+
+    @GetMapping("/workers")
+    public List<com.Hotel.Module_CheckInCheckOut.repository.JdbcHousekeepingAssignmentRepository.Worker> workers(Authentication authentication) {
+        return housekeeping.workers(authentication.getName(),session(authentication));
+    }
+
+    @GetMapping("/assignments")
+    public List<com.Hotel.Module_CheckInCheckOut.repository.JdbcHousekeepingAssignmentRepository.Assignment> assignments(Authentication authentication) {
+        return housekeeping.assignments(authentication.getName(),session(authentication));
+    }
+
+    @PostMapping("/{id}/assign")
+    public void assign(@PathVariable long id,@Valid @RequestBody AssignmentRequest request,Authentication authentication,jakarta.servlet.http.HttpServletRequest http) {
+        housekeeping.assign(id,request.workerId(),request.expectedVersion(),authentication.getName(),session(authentication),http.getRemoteAddr());
+    }
 
     /** Rooms of the caller's branch with their current version; {@code cleaningStatus} filters. */
     @GetMapping

@@ -13,29 +13,53 @@ import DateField from '../../components/controls/DateField'
 import SelectField from '../../components/controls/SelectField'
 import { Stay } from './LiveStayPage'
 import { vnd } from '../../lib'
+import './LiveReceptionPage.css'
 
 export default function LiveReceptionPage() {
   const user = useActor(), [params, setParams] = useSearchParams()
   const selected = params.get('code') || ''
   const [form, setForm] = useState({ code: '', name: '', phone: '', status: '', checkInFrom: '', checkInTo: '', branchId: '' })
   const [filter, setFilter] = useState({ ...form, page: 1 })
-  const query = useQuery({ queryKey: ['operations', user.id, 'reception-list', filter], queryFn: () => Ops.staffList(Object.fromEntries(Object.entries(filter).filter(([, value]) => value !== ''))) })
-  const branches = useQuery({ queryKey: ['registration-branches'], queryFn: RoleRequestsApi.branches, enabled: user.role === 'admin' })
+  const isAdmin = user.role === 'admin'
+  const query = useQuery({ queryKey: ['operations', user.id, 'reception-list', filter], queryFn: () => Ops.staffList(Object.fromEntries(Object.entries(filter).filter(([, value]) => value !== ''))), enabled: !isAdmin || !!filter.branchId })
+  const branches = useQuery({ queryKey: ['registration-branches'], queryFn: RoleRequestsApi.branches, enabled: isAdmin })
+  const activeBranch = branches.data?.find(branch => String(branch.id) === filter.branchId)
+  const chooseBranch = (branchId: string) => {
+    const next = { code: '', name: '', phone: '', status: '', checkInFrom: '', checkInTo: '', branchId }
+    setForm(next)
+    setFilter({ ...next, page: 1 })
+    if (selected) setParams({})
+  }
   return <div className="op-page"><header><h1>Đơn đặt phòng</h1><p>Tìm khách, chọn đơn và xử lý lưu trú trong cùng một nơi.</p><div className="op-actions">{user.role === 'receptionist' && <Link className="btn primary" to="/dashboard/walk-in">Đặt phòng tại quầy</Link>}<Link className="btn" to="/dashboard/refunds">Khoản hoàn chờ chi trả</Link></div></header>
-    <form className="card op-form" onSubmit={e => { e.preventDefault(); if (JSON.stringify(filter) === JSON.stringify({ ...form, page: 1 })) query.refetch(); else setFilter({ ...form, page: 1 }) }}>
+    {isAdmin && <section className="reservation-branches" aria-label="Chọn chi nhánh xem đơn">
+      <div className="reservation-branches-heading"><h2>Đơn theo chi nhánh</h2><p>Chọn một chi nhánh để xem và tìm đơn đặt phòng.</p></div>
+      <State pending={branches.isPending} error={branches.error} retry={() => branches.refetch()} />
+      {branches.isSuccess && branches.data.length === 0 && <p>Chưa có chi nhánh nào.</p>}
+      <div className="reservation-branch-list">{branches.data?.map(branch => {
+        const open = filter.branchId === String(branch.id)
+        return <button key={branch.id} type="button" className={'reservation-branch ' + (open ? 'active' : '')}
+          aria-expanded={open} aria-controls={open ? "reservation-branch-orders" : undefined} onClick={() => chooseBranch(open ? '' : String(branch.id))}>
+          <span><b>{branch.name}</b><small>{branch.city}</small></span><span aria-hidden="true">{open ? 'Thu gọn ↑' : 'Xem đơn →'}</span>
+        </button>
+      })}</div>
+    </section>}
+    {(!isAdmin || !!filter.branchId) && <section id="reservation-branch-orders" className="reservation-branch-orders" aria-label={isAdmin ? 'Đơn của ' + (activeBranch?.name ?? 'chi nhánh đã chọn') : 'Đơn đặt phòng'}>
+    {isAdmin && <div className="reservation-selected-branch"><div><span>ĐANG XEM</span><h2>{activeBranch?.name ?? 'Chi nhánh đã chọn'}</h2></div><button type="button" className="btn" onClick={() => chooseBranch('')}>Đóng danh sách</button></div>}
+    <form className="card op-form" onSubmit={e => { e.preventDefault(); const next = { ...form, branchId: isAdmin ? filter.branchId : '', page: 1 }; if (JSON.stringify(filter) === JSON.stringify(next)) query.refetch(); else setFilter(next) }}>
       <div className="op-grid"><label>Mã đơn<input value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} /></label>
       <label>Tên khách<input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
       <label>Điện thoại<input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></label>
       <label>Trạng thái<SelectField value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}><option value="">Tất cả</option>{['PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED', 'NO_SHOW'].map(s => <option key={s} value={s}>{STATUS[s]}</option>)}</SelectField></label>
       <label>Nhận từ ngày<DateField value={form.checkInFrom} onChange={e => setForm({ ...form, checkInFrom: e.target.value })} /></label>
       <label>Nhận đến ngày<DateField min={form.checkInFrom} value={form.checkInTo} onChange={e => setForm({ ...form, checkInTo: e.target.value })} /></label>
-      {user.role === 'admin' && <label>Chi nhánh<SelectField value={form.branchId} onChange={e => setForm({ ...form, branchId: e.target.value })}><option value="">Toàn hệ thống</option>{branches.data?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField></label>}</div>
+      </div>
       <button className="btn primary" disabled={query.isFetching}>Tìm đơn</button>
-    </form><State pending={query.isPending} error={query.error} retry={() => query.refetch()} /><State error={branches.error} retry={() => branches.refetch()} />
+    </form><State pending={query.isPending} error={query.error} retry={() => query.refetch()} />
     <AdminRecordsTable label="Danh sách đơn đặt phòng" headings={['Khách / Mã đơn', 'Chi nhánh & hạng phòng', 'Kỳ ở', 'Tổng tiền', 'Trạng thái', 'Thao tác']} count={query.data?.items.length} empty="Không có đơn phù hợp bộ lọc.">
       {query.data?.items.map(item => <tr key={item.reservation.code}><td><b>{item.guest?.fullName || item.customer.fullName}</b><p className="op-note">{item.reservation.code}</p></td><td>{item.reservation.branchName}<p>{item.roomTypes.map(t => t.name + ' × ' + t.quantity).join(', ')}</p></td><td>{item.reservation.checkIn.split('-').reverse().join('/')}<small>đến {item.reservation.checkOut.split('-').reverse().join('/')}</small></td><td>{vnd(item.reservation.totalAmount)}</td><td><Badge value={item.reservation.status} /></td><td><button className="btn" onClick={() => setParams({ code: item.reservation.code })}>Mở đơn</button></td></tr>)}
     </AdminRecordsTable>
     {query.data && <Pager page={filter.page} size={query.data.pageSize} total={query.data.total} busy={query.isFetching} onPage={page => setFilter({ ...filter, page })} />}
+    </section>}
     {selected && <StaffReservation key={selected} code={selected} />}
   </div>
 }

@@ -1,0 +1,16 @@
+.guest-support { max-width: 960px; margin: 0 auto; }
+.guest-support-bookings h2 { margin-top: 0; }
+.guest-support-search { display: grid; gap: 8px; margin: 18px 0; }
+.guest-support-search > div { display: flex; gap: 10px; }
+.guest-support-search input { flex: 1; min-width: 0; }
+.guest-support-order-list { border-top: 1px solid var(--line); }
+.guest-support-order { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 4px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.guest-support-order:hover, .guest-support-order.active { color: var(--pri); background: color-mix(in srgb, var(--pri) 8%, transparent); }
+.guest-support-order span:first-child { display: grid; gap: 4px; }
+.guest-support-order small { color: var(--mut); }
+.guest-support-order span:last-child { white-space: nowrap; }
+.guest-support-prompt { color: var(--mut); }
+@media (max-width: 600px) {
+  .guest-support-search > div, .guest-support-order { flex-direction: column; align-items: stretch; }
+  .guest-support-order span:last-child { white-space: normal; }
+}

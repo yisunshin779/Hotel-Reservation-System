@@ -1,8 +1,10 @@
 import { BACKEND_ENABLED } from '../api/backend'
 import '../components/AdminRecords.css'
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../store/auth'
+import { RoleRequestsApi } from '../api/hotel'
 import PageTransition from '../components/PageTransition'
 import TopProgress from '../components/TopProgress'
 import BrandLogo from '../components/BrandLogo'
@@ -70,6 +72,9 @@ export default function DashboardLayout() {
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
   const canManage = user?.role === 'manager' || user?.role === 'admin'
+  const showBranch = BACKEND_ENABLED && !!user?.branchId && (user.role === 'receptionist' || user.role === 'housekeeping')
+  const branchOptions = useQuery({ queryKey: ['registration-branches'], queryFn: RoleRequestsApi.branches, enabled: showBranch })
+  const branchName = branchOptions.data?.find(branch => String(branch.id) === user?.branchId)?.name
 
   return (
     <div className="dsh">
@@ -117,8 +122,9 @@ export default function DashboardLayout() {
           <button className="dsh-burger" onClick={() => setOpen(true)} aria-label="Mở menu">☰</button>
           <span className="dsh-crumb">{TITLES[pathname] ?? 'Quản lý'}</span>
           {!BACKEND_ENABLED && <NotificationsBell />}
-          <Link to="/" className="btn">← Trang khách</Link>
+          <Link to="/about" className="btn">← Website Sứ Hotel</Link>
         </header>
+        {showBranch && <div className="dsh-branch-banner" role="status"><span>Chi nhánh đang làm việc</span><strong>{branchName ?? (branchOptions.isPending ? 'Đang tải tên chi nhánh…' : `Chi nhánh #${user?.branchId}`)}</strong></div>}
         <main className="dsh-main"><PageTransition /></main>
       </div>
     </div>

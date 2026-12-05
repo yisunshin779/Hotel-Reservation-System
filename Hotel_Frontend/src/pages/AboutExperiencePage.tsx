@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import PageHead from '../components/PageHead'
+import { useAuth } from '../store/auth'
 
 const VALUES = [
   { number: '01', title: 'Dễ chọn phòng', text: 'Xem hạng phòng, sức chứa và giá theo ngày trước khi quyết định.' },
@@ -14,6 +15,8 @@ const STEPS = [
 ]
 
 export default function AboutExperiencePage() {
+  const role = useAuth(state => state.user?.role)
+  const staff = !!role && role !== 'guest'
   return (
     <div className="about-page">
       <PageHead title="Về Sứ Hotel" sub="Một nơi nghỉ chân ấm áp, dễ đặt phòng và dễ lên kế hoạch cho chuyến đi."
@@ -52,7 +55,7 @@ export default function AboutExperiencePage() {
         <span className="about-eyebrow">Hành trình của bạn</span>
         <h2 id="about-journey">Bắt đầu từ điều bạn cần</h2>
         <div className="about-steps">
-          {STEPS.map((step, index) => <article className="about-step" key={step.title}>
+          {(staff ? STEPS.slice(0, 1) : STEPS).map((step, index) => <article className="about-step" key={step.title}>
             <b>0{index + 1}</b><div><h3>{step.title}</h3><p>{step.text}</p></div>
             <Link className="btn nav-cta" to={step.to}>{step.action}</Link>
           </article>)}
@@ -60,8 +63,8 @@ export default function AboutExperiencePage() {
       </section>
 
       <section className="about-callout">
-        <div><span className="about-eyebrow">Sứ Hotel</span><h2>Sẵn sàng cho chuyến đi tiếp theo?</h2><p>Chọn ngày, chọn chi nhánh và xem phòng phù hợp với bạn.</p></div>
-        <Link to="/search" className="btn primary">Tìm phòng trống →</Link>
+        <div><span className="about-eyebrow">Sứ Hotel</span><h2>{staff ? 'Khám phá thêm về Sứ Hotel' : 'Sẵn sàng cho chuyến đi tiếp theo?'}</h2><p>{staff ? 'Xem các chi nhánh và không gian nghỉ dưỡng của khách sạn.' : 'Chọn ngày, chọn chi nhánh và xem phòng phù hợp với bạn.'}</p></div>
+        <Link to={staff ? '/branches' : '/search'} className="btn primary">{staff ? 'Xem chi nhánh →' : 'Tìm phòng trống →'}</Link>
       </section>
     </div>
   )

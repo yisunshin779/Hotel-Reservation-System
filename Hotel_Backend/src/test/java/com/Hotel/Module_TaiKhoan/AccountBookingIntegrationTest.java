@@ -687,6 +687,50 @@ class AccountBookingIntegrationTest {
     }
 
     @Test
+    void receptionistAssignsRoomAndOnlyAssignedCleanerCanFinish() throws Exception {
+        long[] fixture=stayFixture("Assigned housekeeping",2);
+        String firstEmail="assigned-cleaner-one@example.test",secondEmail="assigned-cleaner-two@example.test";
+        long firstId=fixtureUser(firstEmail,"!",role("HOUSEKEEPING"),fixture[0]);
+        long secondId=fixtureUser(secondEmail,"!",role("HOUSEKEEPING"),fixture[0]);
+        String first=linkedBearer("assigned-cleaner-one-login@example.test",firstId);
+        String second=linkedBearer("assigned-cleaner-two-login@example.test",secondId);
+        String reception=linkedBearer("assigned-reception-login@example.test",fixtureUser("assigned-reception@example.test","!",role("RECEPTIONIST"),fixture[0]));
+        jdbc.update("UPDATE hotel.rooms SET cleaning='DIRTY' WHERE id=?",fixture[2]);
+        int version=jdbc.queryForObject("SELECT version FROM hotel.rooms WHERE id=?",Integer.class,fixture[2]);
+        String base="/api/v1/housekeeping/rooms";
+        mvc.perform(get(base+"/assignments").header("Authorization",first)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post(base+"/"+fixture[2]+"/assign").header("Authorization",first).contentType("application/json")
+            .content("{\"workerId\":"+firstId+",\"expectedVersion\":"+version+"}")).andExpect(status().isForbidden());
+        mvc.perform(post(base+"/"+fixture[2]+"/assign").header("Authorization",reception).contentType("application/json")
+            .content("{\"workerId\":"+firstId+",\"expectedVersion\":"+version+"}")).andExpect(status().isOk());
+        mvc.perform(get(base+"/assignments").header("Authorization",first)).andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].roomId").value(fixture[2])).andExpect(jsonPath("$[0].assigneeId").value(firstId));
+        mvc.perform(get(base+"/assignments").header("Authorization",second)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post(base+"/"+fixture[2]+"/assign").header("Authorization",reception).contentType("application/json")
+            .content("{\"workerId\":"+secondId+",\"expectedVersion\":"+version+"}")).andExpect(status().isOk());
+        mvc.perform(get(base+"/assignments").header("Authorization",first)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post(base+"/"+fixture[2]+"/assign").header("Authorization",reception).contentType("application/json")
+            .content("{\"workerId\":"+firstId+",\"expectedVersion\":"+version+"}")).andExpect(status().isOk());
+        String start="{\"expectedStatus\":\"DIRTY\",\"expectedVersion\":"+version+",\"cleaningStatus\":\"CLEANING\"}";
+        mvc.perform(put(base+"/"+fixture[2]+"/cleaning-status").header("Authorization",second).contentType("application/json").content(start))
+            .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("HOUSEKEEPING_NOT_ASSIGNED"));
+        mvc.perform(put(base+"/"+fixture[2]+"/cleaning-status").header("Authorization",first).contentType("application/json").content(start))
+            .andExpect(status().isOk());
+        mvc.perform(post(base+"/"+fixture[2]+"/assign").header("Authorization",reception).contentType("application/json")
+            .content("{\"workerId\":"+secondId+",\"expectedVersion\":"+(version+1)+"}")).andExpect(status().isConflict());
+        String finish="{\"expectedStatus\":\"CLEANING\",\"expectedVersion\":"+(version+1)+",\"cleaningStatus\":\"READY\"}";
+        mvc.perform(put(base+"/"+fixture[2]+"/cleaning-status").header("Authorization",first).contentType("application/json").content(finish))
+            .andExpect(status().isOk());
+        mvc.perform(get(base+"/assignments").header("Authorization",first)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.housekeeping_assignments WHERE room_id=? AND completed_at IS NOT NULL",Integer.class,fixture[2]));
+        int freshVersion=jdbc.queryForObject("SELECT version FROM hotel.rooms WHERE id=?",Integer.class,fixture[2]);
+        mvc.perform(post(base+"/"+fixture[2]+"/assign").header("Authorization",reception).contentType("application/json")
+            .content("{\"workerId\":"+secondId+",\"expectedVersion\":"+freshVersion+"}")).andExpect(status().isOk());
+        mvc.perform(get(base+"/assignments").header("Authorization",second)).andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].cleaningStatus").value("DIRTY"));
+    }
+
+    @Test
     void roomIssueAndAuditRollBackTogether() throws Exception {
         long[] f=stayFixture("Issue rollback",1);
         String email="issue-rollback@example.test";
@@ -1951,9 +1995,9 @@ class AccountBookingIntegrationTest {
                 """,Long.class,reviewed,type);
         var reviewCreated=legacy.queryForObject("SELECT created_at FROM hotel.reviews WHERE id=?",java.sql.Timestamp.class,oldReview);
 
-        assertEquals(30, flyway.migrate().migrationsExecuted);
+        assertEquals(31, flyway.migrate().migrationsExecuted);
         assertEquals(0, flyway.migrate().migrationsExecuted);
-        assertEquals("41", flyway.info().current().getVersion().getVersion());
+        assertEquals("42", flyway.info().current().getVersion().getVersion());
         // V35 notifies holds cancelled from now on; a hold expired before the upgrade is not notified retroactively.
         assertEquals(0, legacy.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests WHERE reservation_id=?", Integer.class, held));
         var preserved=legacy.queryForMap("SELECT * FROM hotel.reviews WHERE id=?",oldReview);
@@ -3045,7 +3089,7 @@ class AccountBookingIntegrationTest {
 
         var flyway=Flyway.configure().dataSource(source).schemas("hotel").load();
         flyway.migrate();
-        assertEquals("41",flyway.info().current().getVersion().getVersion());
+        assertEquals("42",flyway.info().current().getVersion().getVersion());
         assertEquals(usages,rowsDigest(db,"service_usages"));assertEquals(invoices,rowsDigest(db,"invoices"));assertEquals(lines,rowsDigest(db,"invoice_lines"));
         assertEquals(List.of(laundry,minibar,elsewhere),db.queryForList("SELECT id FROM hotel.services ORDER BY id",Long.class));
         assertEquals("LAUNDRY",db.queryForObject("SELECT service_group FROM hotel.services WHERE id=?",String.class,laundry));
@@ -3114,7 +3158,7 @@ class AccountBookingIntegrationTest {
         conflictDb.update("UPDATE hotel.services SET name='Giặt áo chuyên sâu',version=version+1 WHERE id=?",upperLabel);
         assertTrue(conflictDb.queryForList(preflight).isEmpty());
         conflictFlyway.migrate();
-        assertEquals("41",conflictFlyway.info().current().getVersion().getVersion());
+        assertEquals("42",conflictFlyway.info().current().getVersion().getVersion());
         assertEquals(conflictUsages,rowsDigest(conflictDb,"service_usages"));
         assertEquals(serviceIds,conflictDb.queryForList("SELECT id FROM hotel.services ORDER BY id",Long.class));
         assertFalse(conflictDb.queryForObject("SELECT active FROM hotel.services WHERE id=?",Boolean.class,stoppedWater),"the stopped service stays stopped");
@@ -4507,6 +4551,8 @@ class AccountBookingIntegrationTest {
                         .formatted(type, start, end))).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         assertEquals(0, one.path("tongGiaKyO").decimalValue().compareTo(jdbc.queryForObject(
                 "SELECT quoted_total FROM hotel.reservations WHERE code=?", java.math.BigDecimal.class, code)));
+        assertNull(searchResult(token, type, start, end, 2, 1),
+                "The last room is held for payment and must disappear from search immediately.");
 
         for (String query : List.of("ngayNhan=%1$s&ngayTra=%1$s&soNguoiLon=1&soTreEm=0",
                 "ngayNhan=%2$s&ngayTra=%1$s&soNguoiLon=1&soTreEm=0",
@@ -5789,7 +5835,7 @@ class AccountBookingIntegrationTest {
         assertEquals(teamHistory,local.queryForList("SELECT version,script,checksum FROM hotel.flyway_schema_history WHERE success AND (version IS NULL OR version::numeric<=39) ORDER BY installed_rank"));
         assertNotNull(local.queryForObject("SELECT to_regclass('hotel.amenity_bookings')",String.class));
         assertNotNull(local.queryForObject("SELECT to_regclass('hotel.role_registration_requests')",String.class));
-        assertEquals("41",migrated.info().current().getVersion().getVersion());
+        assertEquals("42",migrated.info().current().getVersion().getVersion());
         assertEquals(rooms,local.queryForObject("SELECT count(*) FROM hotel.rooms",Long.class));
         assertEquals(accountCount,local.queryForObject("SELECT count(*) FROM hotel.account",Long.class));
         tx.executeWithoutResult(status->seed.run(null));

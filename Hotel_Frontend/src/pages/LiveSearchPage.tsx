@@ -24,7 +24,8 @@ export default function LiveSearchPage() {
   const valid = form.ngayNhan >= today() && form.ngayTra > form.ngayNhan &&
     [form.soNguoiLon, form.soTreEm, form.soLuongPhong].every(Number.isInteger) &&
     form.soNguoiLon >= 1 && form.soTreEm >= 0 && form.soLuongPhong >= 1
-  const shown = (query.data ?? []).filter(r => !appliedBranch || String(r.branchId) === appliedBranch)
+  const resultsReady = query.isSuccess && !query.isFetching && !query.error
+  const shown = (resultsReady ? query.data ?? [] : []).filter(r => !appliedBranch || String(r.branchId) === appliedBranch)
   const changed = !!criteria && (branch !== appliedBranch || JSON.stringify(criteria) !== JSON.stringify({ ...form, chiNhanhId: branch ? Number(branch) : undefined }))
   return <><h1>Tìm phòng trống</h1>
     <p className="mut">Giá và số phòng trống được cập nhật theo ngày lưu trú.</p>
@@ -44,9 +45,9 @@ export default function LiveSearchPage() {
     {changed && <p className="mut" role="status">Điều kiện đã thay đổi. Bấm Tìm phòng để cập nhật kết quả.</p>}
     {query.isFetching && <p role="status">Đang tìm phòng...</p>}
     {query.error && <p className="err" role="alert">{query.error.message}</p>}
-    {query.isSuccess && !shown.length && <div className="card">Không có phòng phù hợp. Hãy thử ngày hoặc số lượng khác.</div>}
+    {resultsReady && !shown.length && <div className="card">Không có phòng phù hợp. Hãy thử ngày hoặc số lượng khác.</div>}
     {shown.map(room => <article className="card" key={room.id}>
-      <h2>{room.tenLoaiPhong}</h2><p>{room.branchName} · Tối đa {room.sucChua} khách/phòng · Còn {room.tongSoPhong} phòng</p>
+      <h2>{room.tenLoaiPhong}</h2><p>{room.branchName} · Tối đa {room.sucChua} khách/phòng · Còn {room.tongSoPhong} phòng trong kỳ đã chọn</p>
       <p>{criteria?.ngayNhan} → {criteria?.ngayTra} · {room.soDem} đêm × {room.soLuongPhong} phòng</p>
       <p className="price">{vnd(room.tongGiaKyO)}</p>
       <details><summary>Giá theo đêm (mỗi phòng)</summary>{room.giaTheoDem.map(n => <p key={n.ngay}>{n.ngay}: {vnd(n.gia)}</p>)}</details>

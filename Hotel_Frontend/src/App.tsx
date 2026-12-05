@@ -6,6 +6,7 @@ import { BACKEND_ENABLED } from './api/backend'
 import LiveSearchPage from './pages/LiveSearchPage'
 import LivePaymentPage from './pages/LivePaymentPage'
 import LiveMyBookingsPage from './pages/LiveMyBookingsPage'
+import GuestSupportPage from './pages/GuestSupportPage'
 import LiveReportsPage from './pages/dashboard/LiveReportsPage'
 import LiveHousekeepingPage from './pages/dashboard/LiveHousekeepingPage'
 import { useAuth } from './store/auth'
@@ -53,17 +54,18 @@ const LiveServicesPage = lazy(() => import('./pages/dashboard/LiveServicesPage')
 
 export default function App() {
   const role = useAuth(s => s.user?.role)
+  const staff = !!role && role !== 'guest'
   const location = useLocation()
   return (
     <Suspense fallback={<p role="status">Đang tải giao diện…</p>}><Routes>
       <Route element={<PublicLayout />}>
-        <Route index element={<HomePage />} />
+        <Route index element={staff ? <Navigate to="/about" replace /> : <HomePage />} />
         <Route path="about" element={<AboutPage />} />
         <Route path="branches" element={<BranchesPage />} />
         <Route path="rooms" element={BACKEND_ENABLED ? <LiveRoomsPage /> : <RoomsPage />} />
         <Route path="rooms/:id" element={BACKEND_ENABLED ? <LiveRoomDetailPage /> : <RoomDetailPage />} />
-        <Route path="search" element={BACKEND_ENABLED ? <LiveSearchPage /> : <SearchPage />} />
-        <Route path="guide" element={<GuestGuidePage />} />
+        <Route path="search" element={staff ? <Navigate to="/about" replace /> : BACKEND_ENABLED ? <LiveSearchPage /> : <SearchPage />} />
+        <Route path="guide" element={staff ? <Navigate to="/about" replace /> : <GuestGuidePage />} />
         <Route path="amenities" element={<AmenitiesPage />} />
         <Route path="amenities/:id" element={<AmenityDetailPage />} />
         <Route path="login" element={<LoginPage />} />
@@ -79,6 +81,7 @@ export default function App() {
           <Route path="book" element={BACKEND_ENABLED ? <LiveBookingPage /> : <BookingPage />} />
           <Route path="pay/:id" element={BACKEND_ENABLED ? <LivePaymentPage /> : <PaymentPage />} />
           <Route path="my-bookings" element={BACKEND_ENABLED ? (location.search === '?status=CHECKED_OUT' ? <Navigate to="/feedback" replace /> : <LiveMyBookingsPage key={location.search} />) : <MyBookingsPage />} />
+          <Route path="support" element={BACKEND_ENABLED ? <GuestSupportPage /> : <Navigate to="/branches" replace />} />
           <Route path="feedback" element={BACKEND_ENABLED ? <LiveMyBookingsPage key="feedback" feedbackOnly /> : <Navigate to="/my-bookings" replace />} />
           <Route path="amenities/:id/book" element={<AmenityBookingPage />} />
           <Route path="my-amenities" element={<MyAmenitiesPage />} />

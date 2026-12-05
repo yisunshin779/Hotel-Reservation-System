@@ -20,10 +20,11 @@ public class HousekeepingService {
     private final HousekeepingRoomRepository rooms;
     private final RoomStatusLogRepository logs;
     private final RoomIssueRepository issues;
+    private final JdbcHousekeepingAssignmentRepository assignments;
     private final ManagementIdentityRepository identities;
     public HousekeepingService(HousekeepingRoomRepository rooms,RoomStatusLogRepository logs,
-            RoomIssueRepository issues,ManagementIdentityRepository identities){
-        this.rooms=rooms;this.logs=logs;this.issues=issues;this.identities=identities;
+            RoomIssueRepository issues,JdbcHousekeepingAssignmentRepository assignments,ManagementIdentityRepository identities){
+        this.rooms=rooms;this.logs=logs;this.issues=issues;this.assignments=assignments;this.identities=identities;
     }
     private ManagementIdentityRepository.Operator actor(String email,Session session,String required){
         try {
@@ -43,15 +44,42 @@ public class HousekeepingService {
     }
     public RoomView room(long id,String email){return room(id,email,null);}
     public RoomView room(long id,String email,Session session){return view(rooms.find(id,actor(email,session,null).branchId(),false));}
+    public List<JdbcHousekeepingAssignmentRepository.Worker> workers(String email,Session session){
+        var caller=actor(email,session,"RECEPTIONIST");
+        return assignments.workers(caller.branchId());
+    }
+    public List<JdbcHousekeepingAssignmentRepository.Assignment> assignments(String email,Session session){
+        var caller=actor(email,session,null);
+        return assignments.list(caller.branchId(),"HOUSEKEEPING".equals(caller.role())?caller.id():null);
+    }
+    public void assign(long roomId,long workerId,int expectedVersion,String email,Session session,String ip){
+        var caller=actor(email,session,"RECEPTIONIST");
+        if(expectedVersion<0)throw new StayException(400,"INVALID_ROOM_VERSION","Phiên bản phòng không hợp lệ.");
+        var room=rooms.find(roomId,caller.branchId(),true);
+        room.requireCleanable();
+        if(room.cleaning()==RoomCleaningStatus.CLEANING)throw StayException.conflict("CLEANING_ALREADY_STARTED","Không thể đổi nhân viên khi phòng đang dọn.");
+        if(room.version()!=expectedVersion)throw StayException.conflict("STALE_CLEANING_STATUS","Trạng thái phòng đã thay đổi; hãy tải lại.");
+        if(!assignments.validWorker(caller.branchId(),workerId))throw new StayException(400,"INVALID_HOUSEKEEPER","Nhân viên dọn phòng không thuộc chi nhánh này hoặc không còn hoạt động.");
+        if(room.cleaning()==RoomCleaningStatus.READY){
+            rooms.saveWithVersion(room,RoomCleaningStatus.DIRTY);
+            logs.add(new RoomStatusLog(roomId,caller.id(),RoomCleaningStatus.READY,RoomCleaningStatus.DIRTY,room.version(),room.version()+1,ip));
+            room=rooms.find(roomId,caller.branchId(),true);
+        }
+        assignments.assign(room,workerId,caller.id());
+    }
     public Result update(long id,RoomCleaningStatus expected,int version,RoomCleaningStatus target,String email){return update(id,expected,version,target,email,null,null);}
     public Result update(long id,RoomCleaningStatus expected,int version,RoomCleaningStatus target,String email,Session session,String ip){
         var actor=actor(email,session,"HOUSEKEEPING");
         if(expected==null||target==null||version<0)throw new StayException(400,"INVALID_CLEANING_REQUEST","Status and nonnegative version are required.");
         if(expected.next()!=target)throw StayException.conflict("INVALID_CLEANING_TRANSITION","Cleaning must follow DIRTY -> CLEANING -> READY");
         var room=rooms.find(id,actor.branchId(),true);room.requireCleanable();
+        var assigned=assignments.assignee(id);
+        if(assigned!=null&&assigned!=actor.id())throw new StayException(403,"HOUSEKEEPING_NOT_ASSIGNED","Phòng này đã được giao cho nhân viên khác.");
         if(room.version()==version&&room.cleaning()==expected){
             rooms.saveWithVersion(room,target);
             logs.add(new RoomStatusLog(id,actor.id(),expected,target,version,version+1,ip));
+            if(target==RoomCleaningStatus.CLEANING)assignments.started(id,actor.id());
+            if(target==RoomCleaningStatus.READY)assignments.completed(id,actor.id());
             return new Result(target,version+1,true);
         }
         if(room.version()==version+1&&room.cleaning()==target&&logs.appliedStep(id,expected,version,target,actor.id()))
@@ -62,6 +90,8 @@ public class HousekeepingService {
         var actor=actor(email,session,"HOUSEKEEPING");
         if(note==null||note.isBlank())throw new StayException(400,"INVALID_ISSUE_NOTE","A room issue description is required.");
         var room=rooms.find(id,actor.branchId(),true);room.requireIssueReport();
+        var assigned=assignments.assignee(id);
+        if(assigned!=null&&assigned!=actor.id())throw new StayException(403,"HOUSEKEEPING_NOT_ASSIGNED","Phòng này đã được giao cho nhân viên khác.");
         return issues.add(room,actor.id(),note.strip(),ip);
     }
     public IssuePage issues(String email,Session session,long afterId,int limit){
