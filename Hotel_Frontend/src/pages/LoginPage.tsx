@@ -6,6 +6,7 @@ import { AuthApi, USE_MOCK_AUTH } from '../api/hotel'
 import { useAuth } from '../store/auth'
 import type { Role } from '../types'
 import RoleChoice from '../components/RoleChoice'
+import BrandLogo from '../components/BrandLogo'
 
 const MOCK_DEMOS = [
   { label: 'Khách', email: 'khach@example.com' },
@@ -78,12 +79,7 @@ export default function LoginPage() {
           <span className="orb o2" />
           <span className="orb o3" />
           <div className="hero-content">
-            <div className="hero-icon">🏨</div>
-            <div className="stars">
-              {[0, 1, 2, 3, 4].map((i) => (
-                <span key={i} style={{ animationDelay: `${0.6 + i * 0.12}s` }}>★</span>
-              ))}
-            </div>
+            <BrandLogo className="auth-brand" tagline="HOSPITALITY · VIETNAM" />
             <h2>{t('Nghỉ ngơi trọn vẹn, đặt phòng dễ dàng')}</h2>
             <p>{t('Đăng nhập để quản lý đặt phòng và nhận ưu đãi dành riêng cho bạn.')}</p>
             <ul className="perks">

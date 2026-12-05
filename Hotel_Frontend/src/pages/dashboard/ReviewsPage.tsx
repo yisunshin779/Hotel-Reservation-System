@@ -22,11 +22,11 @@ export default function ReviewsPage() {
       {q.isLoading && <p>Đang tải...</p>}
       {q.error && <p className="err">{(q.error as Error).message}</p>}
 
-      <div className="grid two">
-        <div className="card">
+      {q.isSuccess && <>      <div className="admin-review-summary">
+        <div>
           <span className="mut">Điểm trung bình</span>
           <div className="rev-sum">
-            <b>{avg.toFixed(1)}</b>
+            <b>{all.length ? avg.toFixed(1) : '—'}</b>
             <div>
               <Stars value={avg} size={22} />
               <small className="mut">{all.length} đánh giá</small>
@@ -34,7 +34,7 @@ export default function ReviewsPage() {
           </div>
         </div>
 
-        <div className="card">
+        <div>
           {[5, 4, 3, 2, 1].map((n) => (
             <div className="dist-row" key={n}>
               <span>{n} ★</span>
@@ -45,6 +45,7 @@ export default function ReviewsPage() {
         </div>
       </div>
 
+</>}
       <div className="fchips">
         {[0, 5, 4, 3, 2, 1].map((n) => (
           <button key={n} className={`fchip ${filter === n ? 'on' : ''}`} onClick={() => setFilter(n)}>
@@ -53,9 +54,9 @@ export default function ReviewsPage() {
         ))}
       </div>
 
-      {!q.isLoading && shown.length === 0 && <div className="card">Chưa có đánh giá nào.</div>}
+      {q.isSuccess && shown.length === 0 && <div className="card">Chưa có đánh giá nào.</div>}
 
-      {shown.map((r) => (
+      <div className="admin-review-list">{shown.map((r) => (
         <div className="card rev-item" key={r.id}>
           <div className="rev-top">
             <b>{r.guestName}</b>
@@ -66,7 +67,7 @@ export default function ReviewsPage() {
           </div>
           {r.comment ? <p>{r.comment}</p> : <p className="mut">(Không có nhận xét)</p>}
         </div>
-      ))}
+      ))}</div>
     </>
   )
 }

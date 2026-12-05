@@ -1,4 +1,4 @@
-﻿param([switch]$Stop)
+param([switch]$Stop)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $runtime = Join-Path $repo '.local\runtime'
@@ -50,6 +50,8 @@ if (!(Test-Path -LiteralPath $configPath)) {
         ConvertTo-Json | Set-Content -LiteralPath $configPath -Encoding UTF8
 }
 $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+$localDatabase = if ($config.PSObject.Properties.Name -contains 'DatabaseName') { [string]$config.DatabaseName } else { 'su_hotel_local' }
+if ($localDatabase -notmatch '^su_hotel_[a-z0-9_]+$') { throw 'Invalid local DatabaseName in runtime configuration.' }
 if (!(Test-Path -LiteralPath (Join-Path $data 'PG_VERSION'))) {
     if (Test-Path -LiteralPath $data) { throw 'An incomplete data directory exists; inspect it before retrying.' }
     $passwordFile = Join-Path $runtime 'pg-init-password.txt'
@@ -70,7 +72,7 @@ try {
     $env:PGPASSWORD = $config.DatabasePassword
     $driver = Get-ChildItem (Join-Path $env:USERPROFILE '.m2\repository\org\postgresql\postgresql') -Recurse -Filter 'postgresql-*.jar' | Where-Object { $_.Name -notmatch 'sources|javadoc' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (!$driver) { throw 'Build backend with Maven first to download the JDBC driver.' }
-    & java -cp $driver.FullName (Join-Path $PSScriptRoot 'EnsureLocalDatabase.java')
+    & java -cp $driver.FullName (Join-Path $PSScriptRoot 'EnsureLocalDatabase.java') $localDatabase
     if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the local database' }
 } finally { $env:PGPASSWORD = $previousPassword }
 
@@ -81,7 +83,7 @@ if (!(OwnedProcess 'mailpit')) {
 }
 if (!(OwnedProcess 'backend')) {
     RequirePort 8080
-    $env:HOTEL_DB_URL = 'jdbc:postgresql://127.0.0.1:5433/su_hotel_local'
+    $env:HOTEL_DB_URL = "jdbc:postgresql://127.0.0.1:5433/$localDatabase"
     $env:HOTEL_DB_USER = 'hotel_admin'
     $env:HOTEL_DB_PASSWORD = $config.DatabasePassword
     $env:HOTEL_JWT_SECRET = $config.JwtSecret

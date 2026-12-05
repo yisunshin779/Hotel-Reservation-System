@@ -67,8 +67,10 @@ public class PaymentService {
             "CASH".equals(intent.method())?PaymentMethod.CASH:PaymentMethod.QR,intent.plan(),intent.state(),
             intent.paymentStatus(),intent.amount(),intent.obligationKey(),
             "MOCK_QR".equals(intent.method())?"MOCK|"+r.code()+"|"+intent.amount().toPlainString()+"|"+intent.id():null);
-        return new PaymentSummary(r.id(),r.code(),r.status(),r.holdExpiresAt(),now,expired(r,now),r.total(),
-            PaymentPlan.DEPOSIT.amount(r.total()),paid,r.total().subtract(paid).add(repo.allocatedRefunds(r.id())),view,repo.notification(r.id()));
+        boolean holdExpired=expired(r,now) || ("CANCELLED".equals(r.status()) && repo.cancelledByHoldTimeout(r.id()));
+        BigDecimal remaining=holdExpired && paid.signum()==0 ? BigDecimal.ZERO : r.total().subtract(paid).add(repo.allocatedRefunds(r.id()));
+        return new PaymentSummary(r.id(),r.code(),r.status(),r.holdExpiresAt(),now,holdExpired,r.total(),
+            PaymentPlan.DEPOSIT.amount(r.total()),paid,remaining,view,repo.notification(r.id()));
     }
     private static String auditPayment(PaymentIntent intent) {
         return "{\"paymentId\":"+intent.paymentId()+",\"amount\":"+intent.amount().toPlainString()

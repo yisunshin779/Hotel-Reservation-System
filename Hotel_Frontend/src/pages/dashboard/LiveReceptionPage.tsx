@@ -1,3 +1,4 @@
+import AdminRecordsTable from '../../components/AdminRecordsTable'
 import StayServices from '../../components/StayServices'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -31,9 +32,9 @@ export default function LiveReceptionPage() {
       {user.role === 'admin' && <label>Chi nhánh<SelectField value={form.branchId} onChange={e => setForm({ ...form, branchId: e.target.value })}><option value="">Toàn hệ thống</option>{branches.data?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField></label>}</div>
       <button className="btn primary" disabled={query.isFetching}>Tìm đơn</button>
     </form><State pending={query.isPending} error={query.error} retry={() => query.refetch()} /><State error={branches.error} retry={() => branches.refetch()} />
-    <div className="op-grid">{query.data?.items.map(item => <article className="card" key={item.reservation.code}><Badge value={item.reservation.status} /><h2>{item.guest?.fullName || item.customer.fullName}</h2><p>{item.reservation.branchName}</p><p>{item.reservation.checkIn} → {item.reservation.checkOut}</p><p>{item.roomTypes.map(t => t.name + ' × ' + t.quantity).join(', ')}</p>
-      <p className="op-note">{item.reservation.code}</p><p>{vnd(item.reservation.totalAmount)}</p><button className="btn" onClick={() => setParams({ code: item.reservation.code })}>Mở đơn</button></article>)}</div>
-    {query.data && !query.data.items.length && <div className="card">Không có đơn phù hợp bộ lọc.</div>}
+    <AdminRecordsTable label="Danh sách đơn đặt phòng" headings={['Khách / Mã đơn', 'Chi nhánh & hạng phòng', 'Kỳ ở', 'Tổng tiền', 'Trạng thái', 'Thao tác']} count={query.data?.items.length} empty="Không có đơn phù hợp bộ lọc.">
+      {query.data?.items.map(item => <tr key={item.reservation.code}><td><b>{item.guest?.fullName || item.customer.fullName}</b><p className="op-note">{item.reservation.code}</p></td><td>{item.reservation.branchName}<p>{item.roomTypes.map(t => t.name + ' × ' + t.quantity).join(', ')}</p></td><td>{item.reservation.checkIn.split('-').reverse().join('/')}<small>đến {item.reservation.checkOut.split('-').reverse().join('/')}</small></td><td>{vnd(item.reservation.totalAmount)}</td><td><Badge value={item.reservation.status} /></td><td><button className="btn" onClick={() => setParams({ code: item.reservation.code })}>Mở đơn</button></td></tr>)}
+    </AdminRecordsTable>
     {query.data && <Pager page={filter.page} size={query.data.pageSize} total={query.data.total} busy={query.isFetching} onPage={page => setFilter({ ...filter, page })} />}
     {selected && <StaffReservation key={selected} code={selected} />}
   </div>

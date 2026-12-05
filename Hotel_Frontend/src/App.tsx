@@ -38,6 +38,7 @@ import ReportsPage from './pages/dashboard/ReportsPage'
 import PricingPage from './pages/dashboard/PricingPage'
 import ReviewsPage from './pages/dashboard/ReviewsPage'
 import OverviewPage from './pages/dashboard/OverviewPage'
+import LiveOverviewPage from './pages/dashboard/LiveOverviewPage'
 import AccountsPage from './pages/dashboard/AccountsPage'
 
 const LiveReceptionPage = lazy(() => import('./pages/dashboard/LiveReceptionPage'))
@@ -86,7 +87,7 @@ export default function App() {
 
       <Route element={<RequireRole roles={['receptionist', 'manager', 'admin', 'housekeeping']} />}>
         <Route path="dashboard" element={<DashboardLayout />}>
-          <Route index element={BACKEND_ENABLED ? (role === 'housekeeping' ? <LiveHousekeepingPage /> : role === 'receptionist' ? <LiveReceptionPage /> : <LiveReportsPage />) : <OverviewPage />} />
+          <Route index element={BACKEND_ENABLED ? (role === 'housekeeping' ? <LiveHousekeepingPage /> : role === 'receptionist' ? <LiveReceptionPage /> : <LiveOverviewPage />) : <OverviewPage />} />
           <Route element={<RequireRole roles={BACKEND_ENABLED ? ['manager', 'admin'] : ['manager', 'admin', 'receptionist']} />}>
             <Route path="rooms" element={BACKEND_ENABLED ? <LiveCataloguePage /> : <RoomMapPage />} />
             <Route path="reports" element={BACKEND_ENABLED ? <LiveReportsPage /> : <ReportsPage />} />

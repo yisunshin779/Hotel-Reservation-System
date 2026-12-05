@@ -1,4 +1,5 @@
 import { BACKEND_ENABLED } from '../api/backend'
+import '../components/AdminRecords.css'
 import { useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../store/auth'

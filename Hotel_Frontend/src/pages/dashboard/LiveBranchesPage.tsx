@@ -1,3 +1,4 @@
+import AdminRecordsTable from '../../components/AdminRecordsTable'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Ops, post, put } from '../../api/operations'
@@ -12,8 +13,10 @@ export default function LiveBranchesPage() {
   const stop = useCommand((branch: Branch) => post('/v1/management/branches/' + branch.id + '/deactivate', { expectedVersion: branch.version }), () => setEditing(null))
   return <div className="op-page"><h1>Quản lý chi nhánh</h1><div className="op-actions"><button className="btn primary" onClick={() => setEditing('new')}>Thêm chi nhánh</button><button className="btn" disabled={query.isFetching} onClick={() => query.refetch()}>Tải lại chi nhánh</button></div>
     <State pending={query.isPending} error={query.error} retry={() => query.refetch()} /><Result command={stop} />
-    <div className="op-grid">{query.data?.map(b => <article className="card" key={b.id}><Badge value={b.active ? 'ACTIVE' : 'INACTIVE'} /><h2>{b.name}</h2><p>{b.address} · {b.city}</p><p>{b.phone || 'Chưa có số liên hệ'} · {b.roomCount} phòng</p><p>Nhận {b.checkinTime.slice(0, 5)} · Trả {b.checkoutTime.slice(0, 5)}</p>
-      <div className="op-actions"><button className="btn" onClick={() => setEditing(b)}>Chỉnh thông tin</button>{b.active && <button className="btn" disabled={stop.isPending} onClick={() => { if (confirm('Ngừng chi nhánh ' + b.name + '? Hệ thống sẽ từ chối nếu còn đơn đang cần phục vụ.')) stop.mutate(b) }}>Ngừng hoạt động</button>}</div></article>)}</div>
+    <AdminRecordsTable label="Danh sách chi nhánh" headings={['Chi nhánh', 'Liên hệ', 'Số phòng', 'Trạng thái', 'Thao tác']} count={query.data?.length}>
+      {query.data?.map(b => <tr key={b.id}><td><b>{b.name}</b><p>{b.address} · {b.city}</p></td><td>{b.phone || 'Chưa có số liên hệ'}<small>Nhận {b.checkinTime.slice(0, 5)} · Trả {b.checkoutTime.slice(0, 5)}</small></td><td>{b.roomCount}</td><td><Badge value={b.active ? 'ACTIVE' : 'INACTIVE'} /></td>
+      <td><div className="op-actions"><button className="btn" onClick={() => setEditing(b)}>Chỉnh thông tin</button>{b.active && <button className="btn" disabled={stop.isPending} onClick={() => { if (confirm('Ngừng chi nhánh ' + b.name + '? Hệ thống sẽ từ chối nếu còn đơn đang cần phục vụ.')) stop.mutate(b) }}>Ngừng hoạt động</button>}</div></td></tr>)}
+    </AdminRecordsTable>
     {editing && <BranchEditor key={editing === 'new' ? 'new' : editing.id + ':' + editing.version} branch={editing === 'new' ? undefined : editing} close={() => setEditing(null)} />}
   </div>
 }

@@ -1,3 +1,4 @@
+import AdminRecordsTable from '../../components/AdminRecordsTable'
 import { RoomIssueInbox } from '../../components/RoomIssues'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -28,9 +29,9 @@ function Maintenance({ room }: { room: number }) {
   const close = useCommand((period: { id: number; version: number }) => post('/v1/maintenance/locks/' + period.id + '/close', { expectedVersion: period.version }))
   return <><State pending={query.isPending} error={query.error} retry={() => query.refetch()} />
     <button className="btn" disabled={query.isFetching} onClick={() => query.refetch()}>Tải lại lịch bảo trì</button>
-    {query.data?.periods.map(p => <article className="card" key={p.id}><h2>{p.startsOn} → {p.endsOn}</h2><p className="op-note">{p.reason}</p><p>{p.active ? 'Đang mở lịch khóa' : 'Đã kết thúc'}</p>
-      {p.active && query.data!.room.today >= p.startsOn && query.data!.room.today <= p.endsOn && <button className="btn" disabled={close.isPending} onClick={() => { if (confirm('Kết thúc bảo trì và đưa phòng về bước kiểm tra dọn phòng?')) close.mutate(p) }}>Kết thúc bảo trì sớm</button>}</article>)}
-    {query.data?.periods.length === 0 && <p>Phòng chưa có lịch bảo trì.</p>}<Result command={close} />
+    <AdminRecordsTable label="Lịch bảo trì phòng" headings={['Từ ngày', 'Đến ngày', 'Lý do', 'Trạng thái', 'Thao tác']} count={query.data?.periods.length} empty="Phòng chưa có lịch bảo trì.">
+      {query.data?.periods.map(p => <tr key={p.id}><td>{p.startsOn}</td><td>{p.endsOn}</td><td><p className="op-note">{p.reason}</p></td><td>{p.active ? 'Đang mở lịch khóa' : 'Đã kết thúc'}</td><td>{p.active && query.data!.room.today >= p.startsOn && query.data!.room.today <= p.endsOn && <button className="btn" disabled={close.isPending} onClick={() => { if (confirm('Kết thúc bảo trì và đưa phòng về bước kiểm tra dọn phòng?')) close.mutate(p) }}>Kết thúc sớm</button>}</td></tr>)}
+    </AdminRecordsTable><Result command={close} />
     {query.data && <form className="card op-form" onSubmit={e => { e.preventDefault(); if (!command.isPending && confirm('Xác nhận khóa phòng trong khoảng ngày đã chọn?')) command.mutate(undefined) }}><h2>Thêm lịch khóa phòng</h2>
       <fieldset disabled={command.isPending}><div className="op-grid"><label>Từ ngày<DateField required min={query.data.room.today} value={draft.startsOn} onChange={e => setDraft({ ...draft, startsOn: e.target.value })} /></label><label>Đến hết ngày<DateField required min={draft.startsOn} value={draft.endsOn} onChange={e => setDraft({ ...draft, endsOn: e.target.value })} /></label></div>
       <label>Lý do<textarea required rows={3} value={draft.reason} onChange={e => setDraft({ ...draft, reason: e.target.value })} /></label></fieldset>

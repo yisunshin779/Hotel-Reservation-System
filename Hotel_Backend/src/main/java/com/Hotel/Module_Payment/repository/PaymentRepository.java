@@ -86,6 +86,13 @@ public class PaymentRepository {
     public BigDecimal paid(long id) { return jdbc.queryForObject("SELECT coalesce(sum(amount),0) FROM hotel.payments WHERE reservation_id=? AND status='PAID'",BigDecimal.class,id); }
     public BigDecimal refunded(long id) { return jdbc.queryForObject("SELECT coalesce(sum(amount),0) FROM hotel.refunds WHERE reservation_id=? AND status='DONE'",BigDecimal.class,id); }
     public BigDecimal allocatedRefunds(long id) { return jdbc.queryForObject("SELECT coalesce(sum(amount),0) FROM hotel.refunds WHERE reservation_id=? AND status IN ('PENDING','DONE')",BigDecimal.class,id); }
+    public boolean cancelledByHoldTimeout(long id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS (SELECT 1 FROM hotel.audit_logs
+              WHERE entity_name='reservations' AND entity_id=? AND action='CANCEL_RESERVATION'
+                AND after_data->>'reason'='HOLD_TIMEOUT')
+            """,Boolean.class,id));
+    }
     public String notification(long id) {
         return jdbc.queryForList("SELECT status FROM hotel.booking_confirmation_requests WHERE reservation_id=?",String.class,id).stream().findFirst().orElse("NONE");
     }

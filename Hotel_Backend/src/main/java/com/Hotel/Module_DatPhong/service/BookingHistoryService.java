@@ -21,7 +21,10 @@ public class BookingHistoryService {
     private static final String HISTORY = """
         WITH owned AS (
           SELECT r.id,r.code,b.name AS branch_name,r.check_in,r.check_out,r.created_at,
-            CASE WHEN r.status='PENDING_PAYMENT' AND r.hold_expires_at<=clock_timestamp()
+            CASE WHEN (r.status='PENDING_PAYMENT' AND r.hold_expires_at<=clock_timestamp())
+                 OR (r.status='CANCELLED' AND EXISTS (SELECT 1 FROM hotel.audit_logs timeout
+                     WHERE timeout.entity_name='reservations' AND timeout.entity_id=r.id
+                       AND timeout.action='CANCEL_RESERVATION' AND timeout.after_data->>'reason'='HOLD_TIMEOUT'))
                  THEN 'EXPIRED' ELSE r.status::text END AS reservation_status,
             coalesce(i.total,r.quoted_total) AS total_amount,
             coalesce(p.paid_amount,0) AS paid_amount, coalesce(f.refund_amount,0) AS refund_amount,

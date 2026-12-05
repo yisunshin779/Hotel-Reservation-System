@@ -618,4 +618,44 @@ class PaymentIntegrationTest {
         var confirmed=payments.confirmQr(history,oldQr.intent().id(),guest());
         assertEquals("CONFIRMED",confirmed.reservationStatus()); assertEquals("PAID",confirmed.intent().paymentStatus());
     }
+
+    @Test void expiredHoldRemainsExpiredAfterCancellationAndReload() throws Exception {
+        long id=reservation(); select(id,PaymentMethod.QR,PaymentPlan.FULL); expireNow(id);
+        var waiting=payments.options(id,guest());
+        assertTrue(waiting.expired());
+        decimal("0",waiting.remainingAmount());
+        assertEquals(1,jdbc.queryForObject("SELECT hotel.expire_holds()",Integer.class));
+        var cancelled=payments.options(id,guest());
+        assertEquals("CANCELLED",cancelled.reservationStatus());
+        assertTrue(cancelled.expired(),"Timeout evidence must survive the transition to CANCELLED");
+        decimal("0",cancelled.remainingAmount());
+        mvc.perform(get(url(id)).with(httpBasic("guest@test","test-password")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.expired").value(true))
+            .andExpect(jsonPath("$.reservationStatus").value("CANCELLED"))
+            .andExpect(jsonPath("$.remainingAmount").value(0));
+
+        UUID account=UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO hotel.account(id,ho_ten,email,mat_khau,auth_provider,vai_tro,trang_thai,thoi_gian_tao)
+            VALUES(?,'Expiry history','expiry-history@example.test',?,'LOCAL','ROLE_USER','DA_KICH_HOAT',now())
+            """,account,HASH);
+        jdbc.update("INSERT INTO hotel.account_user_links(account_id,user_id) VALUES(?,1)",account);
+        var history=new com.Hotel.Module_DatPhong.service.BookingHistoryService(jdbc)
+            .mine(account,0,10,"","ALL","EXPIRED");
+        assertEquals(1,history.total());
+        assertEquals("EXPIRED",history.items().get(0).reservationStatus());
+        decimal("0",history.items().get(0).remainingAmount());
+        assertEquals("NOT_DUE",history.items().get(0).paymentStatus());
+    }
+    @Test void manualCancellationIsNotMislabelledAsTimeoutAfterItsDeadline() throws Exception {
+        long id=reservation();
+        payments.cancelUnpaidHold(id,guest());
+        expireNow(id);
+        assertEquals(0,jdbc.queryForObject("SELECT hotel.expire_holds()",Integer.class));
+        assertFalse(payments.options(id,guest()).expired());
+        mvc.perform(get(url(id)).with(httpBasic("guest@test","test-password")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.expired").value(false))
+            .andExpect(jsonPath("$.reservationStatus").value("CANCELLED"));
+    }
+
 }

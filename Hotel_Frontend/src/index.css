@@ -119,9 +119,6 @@ a.btn { display: inline-block; }
   mix-blend-mode: soft-light;
 }
 .hero-content { position: relative; z-index: 2; }
-.hero-icon { font-size: 54px; animation: bob 3s ease-in-out infinite; width: fit-content; }
-.stars { color: #ffd979; letter-spacing: 4px; margin: 6px 0 10px; font-size: 18px; }
-.stars span { display: inline-block; opacity: 0; animation: pop 0.5s ease forwards; }
 .auth-hero h2 { font: 700 28px/1.25 var(--font); margin: 0 0 10px; animation: fadeUp 0.7s 0.2s ease both; }
 .auth-hero p { margin: 0 0 18px; opacity: 0.9; animation: fadeUp 0.7s 0.35s ease both; }
 .perks { list-style: none; margin: 0; padding: 0; }

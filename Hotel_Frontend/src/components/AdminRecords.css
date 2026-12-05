@@ -1,0 +1,54 @@
+/* Compact records and grouped summaries throughout hotel operations. */
+.admin-records-section { min-width: 0; }
+.admin-records-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+.admin-records-heading h2 { font-size: 15px; margin: 0; } .admin-records-heading > span { font-size: 12px; color: var(--mut); }
+.admin-records-empty { padding: 25px 0; color: var(--mut); font-size: 13px; border-top: 1px solid var(--line); }
+.admin-record-table { width: 100%; min-width: 0; max-width: 100%; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.dsh-main .admin-record-table table { width: 100%; min-width: 620px; border-collapse: collapse; }
+.dsh-main .admin-record-table th { text-align: left; padding: 13px 16px; background: color-mix(in srgb,var(--pri) 4%,var(--card)); font-size: 11px; text-transform: none; letter-spacing: 0; color: var(--mut); white-space: nowrap; }
+.dsh-main .admin-record-table td { padding: 15px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: 13px; white-space: normal; color: var(--ink); font-weight: 400; }
+.dsh-main .admin-record-table tr:last-child td { border-bottom: 0; }
+.dsh-main .admin-record-table tbody tr:hover { background: color-mix(in srgb,var(--pri) 3%,var(--card)); }
+.dsh-main .admin-record-table td:last-child { min-width: 155px; }
+.dsh-main .admin-record-table td h2, .dsh-main .admin-record-table td h3 { font-size: 14px; margin: 0; }
+.admin-record-table td p, .admin-record-table td small { font-size: 11px; color: var(--mut); margin: 5px 0 0; line-height: 1.6; display: block; }
+.admin-record-table .op-actions { gap: 6px; }
+.dsh-main .admin-record-table .btn { min-height: 34px; padding: 7px 10px; font-size: 11px; }
+.admin-record-table .op-form { min-width: 190px; max-width: 300px; margin-top: 12px; }
+.admin-record-table .op-form input { width: 100%; }
+.admin-record-table details > summary { color: var(--pri); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.admin-record-table .op-note { font-size: 11px; overflow-wrap: anywhere; color: var(--mut); }
+.dsh-main .grid:has(> .stat) { gap: 0; border: 1px solid var(--line); background: var(--card); border-radius: 13px; align-items: stretch; overflow: hidden; }
+.dsh-main .grid > .stat { margin: 0; padding: 18px 20px; border: 0; border-right: 1px solid var(--line); border-radius: 0; box-shadow: none; background: transparent; min-width: 0; font-size: 12px; }
+.dsh-main .grid > .stat:last-child { border-right: 0; }
+.dsh-main .grid > .stat .price { font-size: 26px; }
+.admin-review-summary { display: grid; grid-template-columns: 1fr 1.4fr; gap: 28px; padding: 24px; border: 1px solid var(--line); border-radius: 13px; background: var(--card); }
+.admin-review-summary > div { min-width: 0; } .admin-review-summary .rev-sum { margin-top: 12px; }
+.admin-review-list { border-top: 1px solid var(--line); }
+.dsh-main .admin-review-list .rev-item { margin: 0; padding: 20px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; background: transparent; }
+.dsh-main .house-queue { display: block; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }
+.dsh-main .house-queue .house-card { display: flex; align-items: center; flex-wrap: wrap; gap: 18px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 16px 20px; box-shadow: none; background: transparent; }
+.dsh-main .house-queue .house-card:last-child { border-bottom: 0; } .dsh-main .house-queue .house-room-meta { flex: 1; }
+.dsh-main .house-queue .house-room-id b { font-size: 24px; }
+.dsh-main .admin-task-list { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }
+.dsh-main .admin-task-list > .admin-record-row { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; padding: 20px; box-shadow: none; }
+.dsh-main .admin-task-list > .admin-record-row:last-child { border-bottom: 0; }
+@media (max-width: 650px) {
+  .admin-review-summary { grid-template-columns: 1fr; gap: 18px; padding: 18px; }
+  .dsh-main .house-queue .house-card { gap: 12px; padding: 16px; }
+  .dsh-main .grid > .stat { padding: 14px; }
+  .dsh-main .grid > .stat .price { font-size: 23px; }
+}
+.dsh-main .role-request-list { display: block; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }
+.dsh-main .role-request-list:empty { border: 0; }
+.dsh-main .role-request-list article { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.dsh-main .role-request-list article:last-child { border-bottom: 0; }
+.dsh-main .todo { display: block; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }
+.dsh-main .todo-card { display: flex; flex-direction: row; align-items: center; gap: 16px; min-height: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 18px; }
+.dsh-main .todo-card:last-child { border-bottom: 0; } .dsh-main .todo-card span { flex: 1; } .dsh-main .todo-card em { margin-top: 0; }
+.dsh .dsh-top { background: color-mix(in srgb,var(--card) 94%,transparent); color: var(--ink); }
+.dsh .dsh-main tbody tr:hover { background: color-mix(in srgb,var(--pri) 5%,var(--card)); }
+.dsh .dsh-main > .search { background: var(--card); }
+.dsh-main .house-queue:empty, .dsh-main .admin-task-list:empty { display: none; }
+.dsh-main .admin-task-list > .card { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; background: transparent; padding: 20px; }
+.dsh-main .admin-task-list > .card:last-child { border-bottom: 0; }

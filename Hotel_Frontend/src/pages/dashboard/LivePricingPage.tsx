@@ -1,3 +1,4 @@
+import AdminRecordsTable from '../../components/AdminRecordsTable'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Ops, get, post, put } from '../../api/operations'
@@ -31,9 +32,9 @@ function Rules({ type }: { type: number }) {
   const stop = useCommand((r: PriceRule) => post('/v1/management/room-types/' + type + '/seasonal-prices/' + r.id + '/stop', { expectedVersion: r.version }), () => setEditing(null))
   return <><div className="op-actions"><button className="btn primary" onClick={() => setEditing('new')}>Thêm mùa giá</button><button className="btn" disabled={query.isFetching} onClick={() => query.refetch()}>Tải lại</button></div>
     <State pending={query.isPending} error={query.error} retry={() => query.refetch()} /><Result command={stop} />
-    {query.data?.rules.map(rule => <article className="card" key={rule.id}><Badge value={rule.status} /><h2>{rule.data.name}</h2><p>{rule.data.startsOn} → {rule.data.endsOn} · Ưu tiên {rule.data.priority}</p><p className="price">{vnd(rule.data.nightlyPrice)} / đêm</p>
-      {rule.status === 'ACTIVE' && <div className="op-actions"><button className="btn" onClick={() => setEditing(rule)}>Chỉnh mùa giá</button><button className="btn" disabled={stop.isPending} onClick={() => { if (confirm('Ngừng áp dụng mùa giá này cho các báo giá tiếp theo?')) stop.mutate(rule) }}>Ngừng áp dụng</button></div>}</article>)}
-    {query.data?.rules.length === 0 && <p>Chưa có mùa giá. Hệ thống dùng giá cơ bản của hạng phòng.</p>}
+    <AdminRecordsTable label="Danh sách mùa giá" headings={['Mùa giá', 'Thời gian áp dụng', 'Giá / đêm', 'Trạng thái', 'Thao tác']} count={query.data?.rules.length} empty="Chưa có mùa giá. Hệ thống dùng giá cơ bản của hạng phòng.">
+      {query.data?.rules.map(rule => <tr key={rule.id}><td><b>{rule.data.name}</b><small>Ưu tiên {rule.data.priority}</small></td><td>{rule.data.startsOn} → {rule.data.endsOn}</td><td>{vnd(rule.data.nightlyPrice)}</td><td><Badge value={rule.status} /></td><td>{rule.status === 'ACTIVE' && <div className="op-actions"><button className="btn" onClick={() => setEditing(rule)}>Chỉnh mùa giá</button><button className="btn" disabled={stop.isPending} onClick={() => { if (confirm('Ngừng áp dụng mùa giá này cho các báo giá tiếp theo?')) stop.mutate(rule) }}>Ngừng áp dụng</button></div>}</td></tr>)}
+    </AdminRecordsTable>
     {editing && <RuleEditor key={editing === 'new' ? 'new' : editing.id + ':' + editing.version} type={type} rule={editing === 'new' ? undefined : editing} close={() => setEditing(null)} />}
     <section className="card"><h2>Lịch giá thực tế theo đêm</h2><label>Chọn một ngày trong tháng<DateField value={month} onChange={e => setMonth(e.target.value)} required /></label><State pending={calendar.isPending} error={calendar.error} retry={() => calendar.refetch()} />
       <div className="wrap"><table><thead><tr><th>Đêm</th><th>Giá</th><th>Áp dụng</th></tr></thead><tbody>{calendar.data?.nights.map(n => <tr key={n.date}><td>{n.date}</td><td>{vnd(n.price)}</td><td>{n.ruleName || 'Giá cơ bản'}</td></tr>)}</tbody></table></div></section>
@@ -55,9 +56,9 @@ function Promotions() {
   const status = useCommand((p: Promotion) => put('/v1/management/promotions/' + p.id + '/status', { expectedVersion: p.version, status: p.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE' }), () => setEditing(null))
   return <><div className="op-actions"><button className="btn primary" onClick={() => setEditing('new')}>Tạo mã ưu đãi</button><button className="btn" disabled={query.isFetching} onClick={() => query.refetch()}>Tải lại mã ưu đãi</button></div>
     <State pending={query.isPending} error={query.error} retry={() => query.refetch()} /><Result command={status} />
-    {query.data?.map(p => <article className="card" key={p.id}><Badge value={p.status} /><h2>{p.data.code} · {p.data.name}</h2><p>{p.data.kind === 'PERCENT' ? p.data.amount + '%' : vnd(p.data.amount)} · {p.uses} lượt đang ghi nhận / {p.data.maxUses ?? 'Không giới hạn'}</p>
-      <p>{new Date(p.data.startsAt).toLocaleString('vi-VN')} → {new Date(p.data.endsAt).toLocaleString('vi-VN')}</p><div className="op-actions"><button className="btn" onClick={() => setEditing(p)}>Chỉnh mã</button><button className="btn" disabled={status.isPending} onClick={() => { if (confirm('Đổi trạng thái áp dụng mã ' + p.data.code + '?')) status.mutate(p) }}>{p.status === 'ACTIVE' ? 'Tạm ngưng' : 'Áp dụng lại'}</button></div></article>)}
-    {query.data?.length === 0 && <p>Chưa có mã ưu đãi.</p>}
+    <AdminRecordsTable label="Danh sách mã ưu đãi" headings={['Chương trình', 'Ưu đãi', 'Sử dụng', 'Thời gian', 'Trạng thái', 'Thao tác']} count={query.data?.length}>
+      {query.data?.map(p => <tr key={p.id}><td><b>{p.data.code}</b><p>{p.data.name}</p></td><td>{p.data.kind === 'PERCENT' ? p.data.amount + '%' : vnd(p.data.amount)}</td><td>{p.uses} / {p.data.maxUses ?? 'Không giới hạn'}</td><td>{new Date(p.data.startsAt).toLocaleDateString('vi-VN')}<small>đến {new Date(p.data.endsAt).toLocaleDateString('vi-VN')}</small></td><td><Badge value={p.status} /></td><td><div className="op-actions"><button className="btn" onClick={() => setEditing(p)}>Chỉnh mã</button><button className="btn" disabled={status.isPending} onClick={() => { if (confirm('Đổi trạng thái áp dụng mã ' + p.data.code + '?')) status.mutate(p) }}>{p.status === 'ACTIVE' ? 'Tạm ngưng' : 'Áp dụng lại'}</button></div></td></tr>)}
+    </AdminRecordsTable>
     {editing && <PromotionEditor key={editing === 'new' ? 'new' : editing.id + ':' + editing.version} promotion={editing === 'new' ? undefined : editing} close={() => setEditing(null)} />}
   </>
 }

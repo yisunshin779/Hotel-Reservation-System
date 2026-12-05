@@ -280,3 +280,9 @@ Checkpoint fix/quang_anh ngày 01/12/2026: UC22 còn đang triển khai. API ng�
 Implementation update 2026-12-03. Migrate through V38, reconcile duplicate service names, and apply V39 before enabling canonical booking. The report-only profile does not require V37–V39. The 2026-12-02 note below is kept as history.
 
 Implementation update 2026-12-02: apply Flyway through V36__cancellation_policy_defaults.sql (including V35__open_oc_business_rules.sql) before enabling canonical booking and the provisional UC10/11 cancellation policy. Canonical booking is enabled by default; set HOTEL_CANONICAL_BOOKING_ENABLED=false only for a temporary read-only legacy mode, where UUID hold writes are rejected and legacy expiry mutation is disabled. The report-demo profile explicitly disables canonical booking.
+
+## Chọn database cho bộ local Windows
+
+`start-local.ps1` đọc tùy chọn `DatabaseName` từ `.local/runtime/secrets.json` (file riêng của máy, không commit). Có thể chọn `su_hotel_dev` để tạo database dev mới theo migration hiện tại và nhận dữ liệu mẫu development. Nếu không khai báo, công cụ giữ tên mặc định `su_hotel_local`; database có lịch sử migration tích hợp cũ vẫn cần chuyển dữ liệu riêng như cảnh báo trong README gốc. Đổi cấu hình khi backend đã dừng rồi khởi động lại; việc chọn database mới không chuyển hoặc xóa dữ liệu ở database cũ.
+
+Thanh toán quá hạn: đồng hồ về 0 sẽ ẩn QR và hiện **Tìm phòng khác / Xem đơn của tôi**. Sau khi expiry job hủy đơn, API vẫn trả `expired=true` dựa vào audit `HOLD_TIMEOUT`; tải lại trang vẫn giữ lựa chọn đặt lại và lịch sử hiện trạng thái **Hết hạn**. Đơn khách tự hủy được phân biệt riêng. Bộ quét hết hạn mặc định chạy mỗi 60 giây; API kiểm tra hạn trước khi nhận thanh toán.

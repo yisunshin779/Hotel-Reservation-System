@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import BrandLogo from './BrandLogo'
 
 interface Props {
   slogan: string
@@ -31,7 +32,7 @@ export default function AuthShell({ slogan, sub, perks, children }: Props) {
           <span className="orb o2" />
           <span className="orb o3" />
           <div className="hero-content">
-            <div className="hero-icon">🏨</div>
+            <BrandLogo className="auth-brand" tagline="HOSPITALITY · VIETNAM" />
             <h2>{slogan}</h2>
             <p>{sub}</p>
             <ul className="perks">

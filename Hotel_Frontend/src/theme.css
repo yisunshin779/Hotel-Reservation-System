@@ -276,6 +276,19 @@ body { background: var(--bg); color: var(--ink); }
 @media (max-width: 600px) { .top .brand-symbol { width: 32px; height: 32px; } .brand-name { font-size: 16px; } }
 .dsh-brand .brand-symbol, .site-foot .brand-symbol { color: #b87332; }
 
+/* Established brand lockup on account pages. */
+.auth-hero .auth-brand { gap: 16px; margin-bottom: 28px; color: #fff8ef; }
+.auth-brand .brand-symbol { width: 64px; height: 64px; color: #a86a32; }
+.auth-brand .brand-copy { gap: 8px; }
+.auth-brand .brand-name { font-size: 32px; }
+.auth-brand .brand-tagline { color: #e8b978; font-size: 10px; letter-spacing: .18em; }
+@media (max-width: 600px) {
+  .auth-hero .auth-brand { gap: 12px; margin-bottom: 22px; }
+  .auth-brand .brand-symbol { width: 52px; height: 52px; }
+  .auth-brand .brand-name { font-size: 28px; }
+  .auth-brand .brand-tagline { font-size: 9px; }
+}
+
 /* In-app notifications */
 .notification-trigger { position: relative; display: inline-grid; place-items: center; width: 25px; height: 25px; font-size: 20px; line-height: 1; }
 .notification-count { position: absolute; top: -7px; right: -10px; min-width: 17px; height: 17px; padding: 0 4px; border: 2px solid #fff; border-radius: 99px; background: #b64032; color: #fff; font-size: 10px; font-weight: 700; line-height: 13px; text-align: center; }

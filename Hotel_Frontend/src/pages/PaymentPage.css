@@ -105,3 +105,6 @@
   .transfer-details { grid-template-columns: minmax(0, 1fr); }
   .transfer-brand { display: none; }
 }
+
+.payment-recovery-actions { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 22px 0; }
+@media (max-width: 420px) { .payment-recovery-actions .btn { width: 100%; } }

@@ -1,3 +1,4 @@
+import AdminRecordsTable from '../../components/AdminRecordsTable'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Ops, post, put } from '../../api/operations'
@@ -24,8 +25,9 @@ function Catalogue({ branch, kind }: { branch: number; kind: Kind }) {
   const stop = useCommand((id: number) => post('/v1/room-catalogue/' + kind + '/' + id + '/deactivate'), () => setSelected(null))
   return <><div className="op-actions"><button className="btn primary" onClick={() => setSelected('new')}>Thêm {kind === 'rooms' ? 'phòng' : 'hạng phòng'}</button><button className="btn" disabled={query.isFetching} onClick={() => { query.refetch(); if (typeof selected === 'number') detail.refetch() }}>Tải lại danh mục</button></div>
     <State pending={query.isPending} error={query.error} retry={() => query.refetch()} /><Result command={stop} />
-    <div className="op-room-grid">{query.data?.map(target => <article className="op-room-tile" key={target.id}><h3>{target.label}</h3><Badge value={target.active ? 'ACTIVE' : 'INACTIVE'} /><div className="op-actions"><button className="btn" onClick={() => setSelected(target.id)}>Xem / sửa</button></div></article>)}</div>
-    {query.data?.length === 0 && <p>Chưa có dữ liệu trong danh mục này.</p>}
+    <AdminRecordsTable label={kind === 'rooms' ? 'Danh sách phòng' : 'Danh sách hạng phòng'} headings={[kind === 'rooms' ? 'Phòng' : 'Hạng phòng', 'Trạng thái', 'Thao tác']} count={query.data?.length}>
+      {query.data?.map(target => <tr key={target.id}><td><b>{target.label}</b></td><td><Badge value={target.active ? 'ACTIVE' : 'INACTIVE'} /></td><td><button className="btn" onClick={() => setSelected(target.id)}>Xem / sửa</button></td></tr>)}
+    </AdminRecordsTable>
     <State pending={typeof selected === 'number' && detail.isPending} error={detail.error} retry={() => detail.refetch()} />
     {selected === 'new' && <Editor key={'new-' + kind} branch={branch} kind={kind} close={() => setSelected(null)} />}
     {typeof selected === 'number' && detail.data && detail.data.target.id === selected && <><Editor key={kind + ':' + selected + ':' + detail.data.target.version} branch={branch} kind={kind} data={detail.data} close={() => setSelected(null)} />
