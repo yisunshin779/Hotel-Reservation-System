@@ -37,12 +37,12 @@ public class CheckOutController {
 
     @PostMapping("/refunds")
     public RefundResponseDTO refund(@PathVariable long id, @Valid @RequestBody RefundRequestDTO body, HttpServletRequest request) {
-        return RefundResponseDTO.from(refunds.request(id,body.paymentId(),body.amount(),body.method(),body.idempotencyKey(),body.reason(),auth.current(request)));
+        return RefundResponseDTO.from(refunds.request(id,body.paymentId(),body.amount(),body.method(),body.idempotencyKey(),body.reason(),auth.refundActor(request)));
     }
     @PostMapping("/refunds/{refundId}/confirm-cash")
     public RefundResponseDTO confirmCash(@PathVariable long id, @PathVariable long refundId,
                                   @Valid @RequestBody CashRefundConfirmationDTO body, HttpServletRequest request) {
-        return RefundResponseDTO.from(refunds.confirmCash(id,refundId,body.cashReturned(),auth.current(request)));
+        return RefundResponseDTO.from(refunds.confirmCash(id,refundId,body.cashReturned(),auth.refundActor(request)));
     }
     @PostMapping
     public CheckOutResultDTO confirm(@PathVariable long id, HttpServletRequest request) { return service.confirm(id,auth.current(request)); }

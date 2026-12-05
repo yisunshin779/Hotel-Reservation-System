@@ -14,7 +14,18 @@ import App from './App.tsx'
 import './dashboard.css'
 import './components/controls/fields.css'
 
-const queryClient = new QueryClient()
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: (failureCount, error) => {
+        const status = (error as { status?: number })?.status
+        if (status && status >= 400 && status < 500) return false
+        return failureCount < 1
+      },
+      refetchOnWindowFocus: false,
+    },
+  },
+})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

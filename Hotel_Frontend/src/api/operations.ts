@@ -46,7 +46,13 @@ export interface ChangeQuote { code: string; version: number; target: ChangeTarg
 export interface Support { id: number; reservationCode: string; type: string; title: string; content: string; status: string; createdAt: string; resolvedAt: string | null }
 export interface Reply { id: number; requestId: number; message: string; createdAt: string }
 export interface Branch { id: number; name: string; address: string; city: string; phone: string | null; checkinTime: string; checkoutTime: string; timezone: string; active: boolean; roomCount: number; version: number }
-export interface Target { kind: 'ROOM' | 'ROOM_TYPE'; id: number; branchId: number; roomTypeId: number; label: string; active: boolean; today: string; version: number }
+export interface Target {
+  kind: 'ROOM' | 'ROOM_TYPE'; id: number; branchId: number; roomTypeId: number; label: string
+  active: boolean; today: string; version: number
+  floor?: number | null; roomTypeName?: string | null; viewDirection?: string | null
+  capacity?: number | null; basePrice?: number | null; areaM2?: number | null
+  bedType?: string | null; roomCount?: number; liveStatus?: string
+}
 export interface TypeDraft { name: string; description: string; capacity: number; basePrice: number; areaM2: number | null; bedType: string; amenities: string; viewDescription: string; images: string[]; expectedVersion?: number }
 export interface RoomDraft { roomNumber: string; floor: number | null; roomTypeId: number; viewDirection: string; expectedVersion?: number }
 export interface CatalogueDetail { target: Target; roomType: TypeDraft | null; room: RoomDraft | null }
@@ -69,8 +75,32 @@ export interface WalkRequest {
   paymentMode: BookingRequest['paymentMode']; amountCollected: number; method: 'CASH'; received: boolean; checkInNow: boolean
 }
 export interface WalkCustomer { id: number; fullName: string; email: string | null; phone: string }
+export interface CashRefundTask {
+  refundId: number; reservationId: number; paymentId: number; code: string
+  branchId: number; branchName: string; guestName: string; guestPhone: string
+  reservationStatus: string; source: 'CANCELLATION' | 'CHANGE' | 'NO_SHOW' | 'CHECKOUT' | string; reason: string
+  amount: number; status: 'PENDING' | 'DONE' | string; requestedAt: string
+  completedAt: string | null; completedBy: string | null
+}
+export interface CashRefundPage extends Page<CashRefundTask> {
+  pendingCount: number; pendingAmount: number; doneCount: number
+}
+export interface CheckoutRefundContext {
+  reservationId: number; code: string; branchId: number; branchName: string
+  guestName: string; guestPhone: string; reservationStatus: string
+  grossAmount: number; paidAmount: number; refundedAmount: number
+  pendingRefundAmount: number; surplusAmount: number; unallocatedSurplus: number
+  payments: { paymentId: number; method: string; amount: number; allocatedAmount: number; availableAmount: number; paidAt: string | null }[]
+  refunds: { refundId: number; paymentId: number; method: string; amount: number; status: string; reason: string; requestedAt: string; completedAt: string | null; completedBy: string | null }[]
+}
 export const Ops = {
   detail: (code: string) => get<Detail>(codePath(code)),
+  cashRefunds: (params: { page?: number; branchId?: number; status?: string; q?: string }) => get<CashRefundPage>('/v1/reception/refunds', params),
+  checkoutRefundContext: (code: string) => get<CheckoutRefundContext>('/v1/reception/refunds/checkout-context', { code }),
+  requestCheckoutRefund: (reservationId: number, body: { paymentId: number; amount: number; method: string; idempotencyKey: string; reason: string }) =>
+    post<{ id: number; status: string }>('/reservations/' + reservationId + '/checkout/refunds', body),
+  confirmCashRefund: (reservationId: number, refundId: number) =>
+    post<{ id: number; status: string }>('/reservations/' + reservationId + '/refunds/' + refundId + '/confirm-cash', { cashReturned: true }),
   staffList: (params: object) => get<Page<StaffItem>>('/v1/reception/reservations', params),
   staffDetail: (code: string) => get<StaffDetail>(codePath(code, true)),
   notes: (code: string, expectedVersion: number, specialRequests: string) => patch(codePath(code, true) + '/notes', { expectedVersion, specialRequests }),

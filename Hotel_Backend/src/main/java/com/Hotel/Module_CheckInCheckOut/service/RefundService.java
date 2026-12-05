@@ -41,7 +41,7 @@ public class RefundService {
     public Refund request(long id, long paymentId, BigDecimal amount, String method, String key, String reason, Receptionist actor) {
         // A simulated refund completes immediately (createRefund marks non-cash refunds DONE); refuse it first.
         if(!mock.allows(method)) throw StayException.conflict(MockPaymentPolicy.DISABLED_CODE,MockPaymentPolicy.DISABLED_MESSAGE);
-        var r=repo.reservation(id,true); actor.authorize(r.branchId());
+        var r=repo.reservation(id,true); actor.authorizeRefund(r.branchId());
         if(amount==null || amount.signum()<=0 || amount.scale()>2 || amount.precision()>14 || paymentId<=0
             || key==null || !key.matches("[A-Za-z0-9:_-]{8,100}") || reason==null || reason.strip().isEmpty() || reason.length()>500
             || !java.util.Set.of("CASH","MOCK_QR","MOCK_CARD").contains(method==null?"":method))
@@ -65,7 +65,7 @@ public class RefundService {
     }
     @Transactional
     public Refund confirmCash(long id, long refundId, boolean cashReturned, Receptionist actor) {
-        var r=repo.reservation(id,true); actor.authorize(r.branchId());
+        var r=repo.reservation(id,true); actor.authorizeRefund(r.branchId());
         var f=repo.refund(id,refundId);
         if(!"CASH".equals(f.method())) throw StayException.conflict("NOT_CASH_REFUND","Chỉ xác nhận khoản hoàn tiền mặt.");
         if("DONE".equals(f.status())) return f;

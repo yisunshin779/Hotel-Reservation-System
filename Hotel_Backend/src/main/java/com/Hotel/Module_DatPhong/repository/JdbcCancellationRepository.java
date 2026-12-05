@@ -120,19 +120,128 @@ public class JdbcCancellationRepository implements CancellationRepository {
                 ON CONFLICT(event_key) DO NOTHING
                 """,reservation,key,subject,message);
     }
-    public ReservationCancellation.CashPage pendingCash(long branch,int page) {
-        String from="""
-                FROM hotel.refunds f JOIN hotel.payments p ON p.id=f.payment_id
+    public ReservationCancellation.CashPage cashQueue(Long branchId, String statusFilter, String search, int page) {
+        var baseParams = new ArrayList<Object>();
+        var base = new StringBuilder("""
+                FROM hotel.refunds f
+                JOIN hotel.payments p ON p.id=f.payment_id
                 JOIN hotel.reservations r ON r.id=f.reservation_id
-                WHERE r.branch_id=? AND f.status='PENDING' AND p.method='CASH' AND p.status='PAID'
-                    AND (EXISTS(SELECT 1 FROM hotel.reservation_cancellations c WHERE c.reservation_id=r.id)
+                JOIN hotel.branches b ON b.id=r.branch_id
+                JOIN hotel.customers c ON c.id=r.customer_id
+                LEFT JOIN hotel.reservation_guest_contacts gc ON gc.reservation_id=r.id
+                LEFT JOIN hotel.reservation_cancellations rc ON rc.reservation_id=r.id
+                LEFT JOIN hotel.users u ON u.id=f.recorded_by
+                WHERE p.method='CASH' AND p.status='PAID'
+                    AND (rc.reservation_id IS NOT NULL
                         OR EXISTS(SELECT 1 FROM hotel.reservation_change_refunds l WHERE l.refund_id=f.id)
-                        OR EXISTS(SELECT 1 FROM hotel.no_show_refunds l WHERE l.refund_id=f.id))
-                """;
-        long total=jdbc.queryForObject("SELECT count(*) "+from,Long.class,branch);
-        var items=jdbc.query("SELECT f.id,f.reservation_id,r.code,f.amount,f.created_at "+from+" ORDER BY f.created_at,f.id LIMIT 20 OFFSET ?",
-                (rs,row)->new ReservationCancellation.CashTask(rs.getLong(1),rs.getLong(2),rs.getString(3),rs.getBigDecimal(4),
-                        rs.getTimestamp(5).toInstant()),branch,((long)page-1)*20);
-        return new ReservationCancellation.CashPage(items,page,20,total);
+                        OR EXISTS(SELECT 1 FROM hotel.no_show_refunds l WHERE l.refund_id=f.id)
+                        OR (f.status='PENDING' AND r.status='CHECKED_IN')
+                        OR (f.status='DONE' AND r.status IN ('CHECKED_IN','CHECKED_OUT')))
+                """);
+        if (branchId != null) {
+            base.append(" AND r.branch_id=?");
+            baseParams.add(branchId);
+        }
+        if (search != null && !search.isBlank()) {
+            String like = "%" + search.strip().toLowerCase(Locale.ROOT) + "%";
+            base.append(" AND (lower(r.code) LIKE ? OR lower(coalesce(nullif(btrim(gc.full_name),''),c.full_name,'')) LIKE ? OR coalesce(nullif(btrim(gc.phone),''),c.phone,'') LIKE ?)");
+            baseParams.add(like); baseParams.add(like); baseParams.add(like);
+        }
+        record Counts(long pendingCount, BigDecimal pendingAmount, long doneCount) {}
+        var counts = jdbc.queryForObject(
+                "SELECT count(*) FILTER (WHERE f.status='PENDING'), coalesce(sum(f.amount) FILTER (WHERE f.status='PENDING'),0), count(*) FILTER (WHERE f.status='DONE') " + base,
+                (rs, row) -> new Counts(rs.getLong(1), rs.getBigDecimal(2), rs.getLong(3)), baseParams.toArray());
+        var listParams = new ArrayList<>(baseParams);
+        var where = new StringBuilder(base);
+        String orderBy;
+        if ("DONE".equals(statusFilter)) {
+            where.append(" AND f.status='DONE'");
+            orderBy = " ORDER BY coalesce(f.completed_at,f.created_at) DESC,f.id DESC";
+        } else if ("ALL".equals(statusFilter)) {
+            where.append(" AND f.status IN ('PENDING','DONE')");
+            orderBy = " ORDER BY CASE WHEN f.status='PENDING' THEN 0 ELSE 1 END, coalesce(f.completed_at,f.created_at) DESC,f.id DESC";
+        } else {
+            where.append(" AND f.status='PENDING'");
+            orderBy = " ORDER BY f.created_at,f.id";
+        }
+        long total = jdbc.queryForObject("SELECT count(*) " + where, Long.class, listParams.toArray());
+        listParams.add(((long) page - 1) * 20);
+        var items = jdbc.query("""
+                SELECT f.id,f.reservation_id,f.payment_id,r.code,r.branch_id,b.name AS branch_name,
+                    coalesce(nullif(btrim(gc.full_name),''),c.full_name,'') AS guest_name,
+                    coalesce(nullif(btrim(gc.phone),''),c.phone,'') AS guest_phone,
+                    r.status::text AS reservation_status,
+                    CASE
+                        WHEN EXISTS(SELECT 1 FROM hotel.reservation_change_refunds l WHERE l.refund_id=f.id) THEN 'CHANGE'
+                        WHEN EXISTS(SELECT 1 FROM hotel.no_show_refunds l WHERE l.refund_id=f.id) THEN 'NO_SHOW'
+                        WHEN rc.reservation_id IS NOT NULL THEN 'CANCELLATION'
+                        ELSE 'CHECKOUT'
+                    END AS refund_source,
+                    coalesce(nullif(btrim(f.reason),''),rc.reason,'') AS reason,
+                    f.amount,f.status,f.created_at,f.completed_at,
+                    CASE WHEN f.status='DONE' THEN u.full_name ELSE NULL END AS completed_by
+                """ + where + orderBy + " LIMIT 20 OFFSET ?",
+                (rs, row) -> new ReservationCancellation.CashTask(
+                        rs.getLong("id"), rs.getLong("reservation_id"), rs.getLong("payment_id"), rs.getString("code"),
+                        rs.getLong("branch_id"), rs.getString("branch_name"),
+                        rs.getString("guest_name"), rs.getString("guest_phone"),
+                        rs.getString("reservation_status"), rs.getString("refund_source"), rs.getString("reason"),
+                        rs.getBigDecimal("amount"), rs.getString("status"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("completed_at") == null ? null : rs.getTimestamp("completed_at").toInstant(),
+                        rs.getString("completed_by")),
+                listParams.toArray());
+        return new ReservationCancellation.CashPage(items, page, 20, total,
+                counts.pendingCount(), counts.pendingAmount(), counts.doneCount());
+    }
+    public Optional<Long> findReservationIdByCode(String code) {
+        return jdbc.query("SELECT id FROM hotel.reservations WHERE upper(code)=upper(?)",
+                (rs, row) -> rs.getLong(1), code.strip()).stream().findFirst();
+    }
+    public ReservationMeta reservationMeta(long reservationId) {
+        return jdbc.queryForObject("""
+                SELECT b.name,
+                    coalesce(nullif(btrim(gc.full_name),''),c.full_name,'') AS guest_name,
+                    coalesce(nullif(btrim(gc.phone),''),c.phone,'') AS guest_phone
+                FROM hotel.reservations r
+                JOIN hotel.branches b ON b.id=r.branch_id
+                JOIN hotel.customers c ON c.id=r.customer_id
+                LEFT JOIN hotel.reservation_guest_contacts gc ON gc.reservation_id=r.id
+                WHERE r.id=?
+                """, (rs, row) -> new ReservationMeta(rs.getString(1), rs.getString(2), rs.getString(3)), reservationId);
+    }
+    public List<ReservationCancellation.CheckoutPaymentOption> checkoutPayments(long reservationId) {
+        return jdbc.query("""
+                SELECT p.id,p.method,p.amount,
+                    coalesce((SELECT sum(f.amount) FROM hotel.refunds f WHERE f.payment_id=p.id AND f.status IN ('PENDING','DONE')),0) AS allocated,
+                    p.paid_at,p.created_at
+                FROM hotel.payments p
+                WHERE p.reservation_id=? AND p.status='PAID'
+                ORDER BY p.id
+                """, (rs, row) -> {
+            var amount = rs.getBigDecimal("amount");
+            var allocated = rs.getBigDecimal("allocated");
+            var ts = rs.getTimestamp("paid_at") != null ? rs.getTimestamp("paid_at") : rs.getTimestamp("created_at");
+            return new ReservationCancellation.CheckoutPaymentOption(
+                    rs.getLong("id"), rs.getString("method"), amount, allocated,
+                    amount.subtract(allocated).max(BigDecimal.ZERO),
+                    ts == null ? null : ts.toInstant());
+        }, reservationId);
+    }
+    public List<ReservationCancellation.CheckoutRefundItem> checkoutRefunds(long reservationId) {
+        return jdbc.query("""
+                SELECT f.id,f.payment_id,p.method,f.amount,f.status,coalesce(f.reason,'') AS reason,
+                    f.created_at,f.completed_at,CASE WHEN f.status='DONE' THEN u.full_name ELSE NULL END AS completed_by
+                FROM hotel.refunds f
+                JOIN hotel.payments p ON p.id=f.payment_id
+                LEFT JOIN hotel.users u ON u.id=f.recorded_by
+                WHERE f.reservation_id=?
+                ORDER BY f.id
+                """, (rs, row) -> new ReservationCancellation.CheckoutRefundItem(
+                rs.getLong("id"), rs.getLong("payment_id"), rs.getString("method"),
+                rs.getBigDecimal("amount"), rs.getString("status"), rs.getString("reason"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("completed_at") == null ? null : rs.getTimestamp("completed_at").toInstant(),
+                rs.getString("completed_by")), reservationId);
     }
 }

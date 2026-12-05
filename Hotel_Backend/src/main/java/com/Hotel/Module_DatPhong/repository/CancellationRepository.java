@@ -24,6 +24,11 @@ public interface CancellationRepository {
     Optional<StaffRequest> staffRequest(long reservation);
     ReservationCancellation cancelStaff(Context context,UUID request,String reason,CancellationQuote quote,StaffRequest staff);
     void notice(long reservation, String key, String subject, String message);
-    ReservationCancellation.CashPage pendingCash(long branch,int page);
+    ReservationCancellation.CashPage cashQueue(Long branchId, String statusFilter, String search, int page);
+    Optional<Long> findReservationIdByCode(String code);
+    record ReservationMeta(String branchName, String guestName, String guestPhone) {}
+    ReservationMeta reservationMeta(long reservationId);
+    List<ReservationCancellation.CheckoutPaymentOption> checkoutPayments(long reservationId);
+    List<ReservationCancellation.CheckoutRefundItem> checkoutRefunds(long reservationId);
     Instant now();
 }

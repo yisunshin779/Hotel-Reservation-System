@@ -19,6 +19,7 @@ import java.util.*;
 
 public interface StayRepository {
     Optional<Receptionist> actorByEmail(String email);
+    Optional<Receptionist> refundActorByEmail(String email);
     Reservation reservation(long id, boolean lock);
     List<ReservationDetail> details(long reservationId);
     Room lockRoom(long roomId, Reservation reservation);

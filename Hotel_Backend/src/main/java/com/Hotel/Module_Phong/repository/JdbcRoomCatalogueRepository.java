@@ -14,11 +14,56 @@ public class JdbcRoomCatalogueRepository implements RoomCatalogueRepository {
     private final JdbcTemplate jdbc;private final NamedParameterJdbcTemplate named;private final com.fasterxml.jackson.databind.ObjectMapper json;
     public JdbcRoomCatalogueRepository(JdbcTemplate jdbc,com.fasterxml.jackson.databind.ObjectMapper json){this.jdbc=jdbc;this.named=new NamedParameterJdbcTemplate(jdbc);this.json=json;}
     private static String table(Kind kind){return kind==Kind.ROOM?"rooms":"room_types";}
-    private static String fields(Kind kind){return "SELECT t.id,t.branch_id,"+(kind==Kind.ROOM?"t.room_type_id,t.room_number":"t.id AS room_type_id,t.name AS room_number")+",t.active,t.version,(clock_timestamp() AT TIME ZONE b.timezone)::date AS today FROM hotel."+table(kind)+" t JOIN hotel.branches b ON b.id=t.branch_id WHERE t.deleted_at IS NULL AND b.deleted_at IS NULL";}
-    private org.springframework.jdbc.core.RowMapper<Target> mapper(Kind kind){return (rs,row)->new Target(kind,rs.getLong("id"),rs.getLong("branch_id"),rs.getLong("room_type_id"),rs.getString("room_number"),rs.getBoolean("active"),rs.getDate("today").toLocalDate(),rs.getLong("version"));}
+    private static String fields(Kind kind){
+        if (kind == Kind.ROOM) {
+            return """
+                SELECT t.id,t.branch_id,t.room_type_id,t.room_number,t.active,t.version,
+                  (clock_timestamp() AT TIME ZONE b.timezone)::date AS today,
+                  t.floor,rt.name AS room_type_name,coalesce(t.view_direction,rt.view_description,'') AS view_dir,
+                  rt.capacity,rt.base_price,rt.area_m2,coalesce(rt.bed_type,'') AS bed_type,
+                  0 AS room_count,
+                  CASE
+                    WHEN NOT t.active THEN 'INACTIVE'
+                    WHEN EXISTS(SELECT 1 FROM hotel.room_maintenance m WHERE m.room_id=t.id AND m.active
+                      AND (clock_timestamp() AT TIME ZONE b.timezone)::date BETWEEN m.starts_on AND m.ends_on) THEN 'MAINTENANCE'
+                    WHEN t.occupancy='OCCUPIED' OR EXISTS(SELECT 1 FROM hotel.room_assignments a WHERE a.room_id=t.id AND a.released_at IS NULL) THEN 'OCCUPIED'
+                    WHEN t.cleaning='CLEANING' THEN 'CLEANING'
+                    WHEN t.cleaning='DIRTY' THEN 'DIRTY'
+                    ELSE 'AVAILABLE'
+                  END AS live_status
+                FROM hotel.rooms t
+                JOIN hotel.branches b ON b.id=t.branch_id
+                JOIN hotel.room_types rt ON rt.id=t.room_type_id
+                WHERE t.deleted_at IS NULL AND b.deleted_at IS NULL
+                """;
+        }
+        return """
+            SELECT t.id,t.branch_id,t.id AS room_type_id,t.name AS room_number,t.active,t.version,
+              (clock_timestamp() AT TIME ZONE b.timezone)::date AS today,
+              CAST(NULL AS integer) AS floor,t.name AS room_type_name,coalesce(t.view_description,'') AS view_dir,
+              t.capacity,t.base_price,t.area_m2,coalesce(t.bed_type,'') AS bed_type,
+              (SELECT count(*) FROM hotel.rooms r WHERE r.room_type_id=t.id AND r.deleted_at IS NULL AND r.active)::integer AS room_count,
+              CASE WHEN t.active THEN 'ACTIVE' ELSE 'INACTIVE' END AS live_status
+            FROM hotel.room_types t
+            JOIN hotel.branches b ON b.id=t.branch_id
+            WHERE t.deleted_at IS NULL AND b.deleted_at IS NULL
+            """;
+    }
+    private org.springframework.jdbc.core.RowMapper<Target> mapper(Kind kind){
+        return (rs,row)->new Target(kind,rs.getLong("id"),rs.getLong("branch_id"),rs.getLong("room_type_id"),
+            rs.getString("room_number"),rs.getBoolean("active"),rs.getDate("today").toLocalDate(),rs.getLong("version"),
+            rs.getObject("floor",Integer.class),rs.getString("room_type_name"),rs.getString("view_dir"),
+            rs.getObject("capacity",Integer.class),rs.getBigDecimal("base_price"),rs.getBigDecimal("area_m2"),
+            rs.getString("bed_type"),rs.getInt("room_count"),rs.getString("live_status"));
+    }
     public Target target(Kind kind,long id,boolean lock){return jdbc.query(fields(kind)+" AND t.id=?"+(lock?" FOR UPDATE OF t":""),mapper(kind),id).stream().findFirst()
         .orElseThrow(()->new RoomCatalogueException(404,"ROOM_CATALOGUE_NOT_FOUND","Room or room type does not exist.",Map.of()));}
-    public List<Target> list(Kind kind,long branch){return jdbc.query(fields(kind)+" AND t.branch_id=? ORDER BY room_number,t.id",mapper(kind),branch);}
+    public List<Target> list(Kind kind,long branch){
+        String order = kind == Kind.ROOM
+            ? " ORDER BY coalesce(t.floor,0),length(t.room_number),t.room_number,t.id"
+            : " ORDER BY t.base_price,t.id";
+        return jdbc.query(fields(kind)+" AND t.branch_id=?"+order,mapper(kind),branch);
+    }
     private static final String PARENTS="""
         SELECT r.id FROM hotel.reservations r WHERE r.status IN ('PENDING_PAYMENT','CONFIRMED','CHECKED_IN') AND (
           EXISTS(SELECT 1 FROM hotel.reservation_details d WHERE d.reservation_id=r.id AND d.room_type_id=? AND (r.check_out>? OR r.status='CHECKED_IN'))

@@ -18,7 +18,7 @@ Nhánh tích hợp: `integration/group-backend-20261204`. Backend nhóm tại `8
 | Dịch vụ trong kỳ ở | Lễ tân, Admin | /api/reservations/{id}/services; chọn danh mục, thêm, sửa số lượng hoặc hủy dòng có lý do; vào bill checkout |
 | /dashboard/walk-in | Lễ tân | Tìm khách cũ hoặc tạo Customer mới, kiểm tra tồn/giá, ưu đãi và xác nhận đơn tại quầy; không tự tạo Account |
 | /dashboard/support | Lễ tân | Hộp thư yêu cầu, đọc/trả lời, đóng yêu cầu; khách xem phản hồi và mở lại trong 7 ngày |
-| /dashboard/refunds | Lễ tân, Admin | Khoản hoàn CASH chờ chi trả; chỉ xác nhận sau khi đã trả tiền thực tế |
+| /dashboard/refunds | Lễ tân, Quản lý, Admin | Khoản hoàn CASH (hủy, đổi đơn, no-show, trả phòng dư tiền); lọc chi nhánh (Admin), trạng thái, mã/khách; tra cứu công nợ đơn lập phiếu hoàn dư và xác nhận chi trả tiền mặt thực tế |
 | /dashboard/housekeeping | Dọn phòng, Lễ tân xem | DIRTY → CLEANING → READY; gửi expectedStatus/expectedVersion. Dọn phòng có thể báo sự cố khi đang vệ sinh phòng trống |
 | /dashboard/maintenance | Lễ tân, Admin | Lịch khóa, tạo bảo trì có kiểm tra tồn/khách đang ở, kết thúc sớm khi đang hiệu lực; lễ tân nhận báo cáo sự cố |
 | /dashboard/rooms | Manager, Admin | Danh mục phòng/hạng phòng: thêm, sửa thông tin/ảnh/tiện nghi, ngừng sử dụng; Manager chỉ chi nhánh được phân công |

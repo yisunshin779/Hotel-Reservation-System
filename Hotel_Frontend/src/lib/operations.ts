@@ -12,5 +12,5 @@ export function useCommand<T, R>(fn: (variables: T) => Promise<R>, done?: (resul
     },
   })
 }
-export const STATUS: Record<string, string> = { PENDING_PAYMENT: 'Chờ thanh toán', CONFIRMED: 'Đã xác nhận', CHECKED_IN: 'Đang lưu trú', CHECKED_OUT: 'Đã trả phòng', CANCELLED: 'Đã hủy', NO_SHOW: 'Không đến', ACTIVE: 'Đang áp dụng', INACTIVE: 'Ngừng áp dụng', EXPIRED: 'Hết hạn', SUSPENDED: 'Tạm ngưng', NEW: 'Mới gửi', PROCESSING: 'Đang xử lý', RESOLVED: 'Đã giải quyết' }
+export const STATUS: Record<string, string> = { PENDING_PAYMENT: 'Chờ thanh toán', CONFIRMED: 'Đã xác nhận', CHECKED_IN: 'Đang lưu trú', CHECKED_OUT: 'Đã trả phòng', CANCELLED: 'Đã hủy', NO_SHOW: 'Không đến', ACTIVE: 'Đang áp dụng', INACTIVE: 'Ngừng áp dụng', EXPIRED: 'Hết hạn', SUSPENDED: 'Tạm ngưng', NEW: 'Mới gửi', PROCESSING: 'Đang xử lý', RESOLVED: 'Đã giải quyết', PENDING: 'Chờ chi trả', DONE: 'Đã hoàn tiền', REJECTED: 'Đã từ chối' }
 export const safeImage = (url: string) => /^https?:\/\//i.test(url) || url.startsWith('/') && !url.startsWith('//') ? url : ''

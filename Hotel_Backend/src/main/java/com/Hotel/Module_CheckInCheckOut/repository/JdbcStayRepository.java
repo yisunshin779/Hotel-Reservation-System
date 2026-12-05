@@ -52,6 +52,15 @@ public class JdbcStayRepository implements StayRepository {
               AND (u.locked_until IS NULL OR u.locked_until <= clock_timestamp())
             """, (rs, row) -> new Receptionist(rs.getLong("id"), rs.getObject("branch_id",Long.class), rs.getString("code")), email).stream().findFirst();
     }
+    @Override public Optional<Receptionist> refundActorByEmail(String email) {
+        return jdbc.query("""
+            SELECT u.id,u.branch_id,r.code FROM hotel.users u JOIN hotel.roles r ON r.id=u.role_id
+            LEFT JOIN hotel.branches b ON b.id=u.branch_id
+            WHERE u.email=? AND u.active AND u.deleted_at IS NULL
+              AND (r.code='ADMIN' OR (r.code IN ('RECEPTIONIST','MANAGER') AND b.active AND b.deleted_at IS NULL))
+              AND (u.locked_until IS NULL OR u.locked_until <= clock_timestamp())
+            """, (rs, row) -> new Receptionist(rs.getLong("id"), rs.getObject("branch_id",Long.class), rs.getString("code")), email).stream().findFirst();
+    }
     @Override public Reservation reservation(long id, boolean lock) {
         return jdbc.query("""
             SELECT r.*,b.timezone FROM hotel.reservations r JOIN hotel.branches b ON b.id=r.branch_id

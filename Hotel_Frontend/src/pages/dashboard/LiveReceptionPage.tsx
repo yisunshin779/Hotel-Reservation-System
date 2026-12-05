@@ -49,14 +49,23 @@ function StaffReservation({ code }: { code: string }) {
       <dl className="op-money"><div><dt>Tổng tiền</dt><dd>{vnd(d.reservation.totalAmount)}</dd></div><div><dt>Đã thu</dt><dd>{vnd(d.reservation.paidAmount)}</dd></div><div><dt>Đã hoàn</dt><dd>{vnd(d.reservation.refundedAmount)}</dd></div></dl>
       <p>Phòng đã gán: {d.assignments.filter(a => !a.releasedAt).map(a => a.roomNumber).join(', ') || 'Chưa gán'}</p>
       {d.payments.map(p => <p key={p.id}>Giao dịch #{p.id} · {p.method} · {p.status} · {vnd(p.amount)}</p>)}
-      {d.refunds.map(r => <p key={r.id}>Hoàn #{r.id} · {r.status} · {vnd(r.amount)}</p>)}
+      {d.refunds.map(r => {
+        const payMethod = d.payments.find(p => p.id === r.paymentId)?.method || 'CASH'
+        return <div key={r.id + ':' + r.status} className="op-actions" style={{ marginTop: 6, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <span>Hoàn #{r.id} · {payMethod} · {STATUS[r.status] ?? r.status} · <b>{vnd(r.amount)}</b>{r.reason ? ' · ' + r.reason : ''}</span>
+          {r.status === 'PENDING' && payMethod === 'CASH' && <InlineCashConfirm reservationId={d.reservation.reservationId} refundId={r.id} code={code} amount={r.amount} />}
+        </div>
+      })}
+      <div className="op-actions" style={{ marginTop: 10 }}>
+        <Link className="btn" to={'/dashboard/refunds?code=' + encodeURIComponent(code)}>Kiểm tra / Hoàn tiền mặt đơn này</Link>
+      </div>
     </section>
     {!data.readOnly && <EditContact key={data.version} code={code} data={data} />}
     {data.collection && <CounterCollection key={data.version + ':' + d.reservation.paidAmount + ':' + d.refunds.length} code={code} options={data.collection} />}
     <ReservationActions code={code} detail={d} staff />
     {d.reservation.status === 'NO_SHOW' && <Restore code={code} />}
-    {d.reservation.status === 'CHECKED_IN' && <StayServices reservationId={d.reservation.reservationId} />}
-    <Stay code={code} />
+    {d.reservation.status === 'CHECKED_IN' && user.role === 'receptionist' && <StayServices reservationId={d.reservation.reservationId} />}
+    {user.role === 'receptionist' && <Stay code={code} />}
     </>}
   </section>
 }
@@ -82,6 +91,15 @@ function CounterCollection({ code, options }: { code: string; options: NonNullab
     <fieldset disabled={command.isPending || command.isSuccess}><label>Số tiền đã nhận<input type="number" required min={options.minimumAmount} max={options.maximumAmount} step="0.01" value={amount} onChange={e => setAmount(+e.target.value)} /></label>
     <label><span><input type="checkbox" checked={received} onChange={e => setReceived(e.target.checked)} /> Đã nhận đủ {vnd(amount)} tiền mặt từ khách</span></label></fieldset>
     <button className="btn primary" disabled={!received || command.isPending || command.isSuccess}>Ghi nhận tiền đã thu</button><Result command={command} message="Đã ghi nhận tiền mặt." /></form></details>
+}
+function InlineCashConfirm({ reservationId, refundId, code, amount }: { reservationId: number; refundId: number; code: string; amount: number }) {
+  const [returned, setReturned] = useState(false)
+  const command = useCommand(() => Ops.confirmCashRefund(reservationId, refundId))
+  return <form className="op-actions" onSubmit={e => { e.preventDefault(); if (returned && !command.isPending && !command.isSuccess && confirm('Xác nhận đã trả đủ ' + vnd(amount) + ' tiền mặt cho khách (đơn ' + code + ')?')) command.mutate(undefined) }}>
+    <label style={{ margin: 0 }}><span><input type="checkbox" checked={returned} disabled={command.isPending || command.isSuccess} onChange={e => setReturned(e.target.checked)} /> Đã trả tiền mặt</span></label>
+    <button className="btn primary" disabled={!returned || command.isPending || command.isSuccess}>Xác nhận hoàn</button>
+    <Result command={command} message="Đã hoàn tiền mặt." />
+  </form>
 }
 function Restore({ code }: { code: string }) {
   const [reason, setReason] = useState('')

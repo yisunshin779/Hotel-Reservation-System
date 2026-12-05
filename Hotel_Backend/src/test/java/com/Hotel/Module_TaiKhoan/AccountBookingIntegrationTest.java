@@ -5805,6 +5805,116 @@ class AccountBookingIntegrationTest {
         freshTx.executeWithoutResult(status->freshSeed.run(null));
         assertEquals(5L,freshJdbc.queryForObject("SELECT count(*) FROM hotel.account",Long.class));
         assertEquals(3L,freshJdbc.queryForObject("SELECT count(*) FROM hotel.branches",Long.class));
-        assertEquals(54L,freshJdbc.queryForObject("SELECT count(*) FROM hotel.rooms",Long.class));
+        assertEquals(180L,freshJdbc.queryForObject("SELECT count(*) FROM hotel.rooms",Long.class));
+        assertEquals(5L,freshJdbc.queryForObject("SELECT count(DISTINCT floor) FROM hotel.rooms",Long.class));
+        assertEquals(java.util.List.of(60L,60L,60L),freshJdbc.queryForList("SELECT count(*) FROM hotel.rooms GROUP BY branch_id ORDER BY branch_id",Long.class));
+    }
+
+    @Test
+    void cashRefundsWorkAcrossAdminManagerAndReceptionistIncludingCheckoutSurplus() throws Exception {
+        long[] branchA = stayFixture("Refund Role Branch A", 2);
+        long[] branchB = stayFixture("Refund Role Branch B", 1);
+
+        String admin = linkedBearer("refund-admin-login@example.test",
+                fixtureUser("refund-admin@example.test", "!", role("ADMIN"), null));
+        String managerA = linkedBearer("refund-manager-a-login@example.test",
+                fixtureUser("refund-manager-a@example.test", "!", role("MANAGER"), branchA[0]));
+        String managerB = linkedBearer("refund-manager-b-login@example.test",
+                fixtureUser("refund-manager-b@example.test", "!", role("MANAGER"), branchB[0]));
+        String staffA = linkedBearer("refund-staff-a-login@example.test",
+                fixtureUser("refund-staff-a@example.test", "!", role("RECEPTIONIST"), branchA[0]));
+
+        registerAndVerify("refund-role-guest@example.test");
+        String guest = loginBearer("refund-role-guest@example.test");
+        LocalDate from = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(6);
+
+        // 1. Cancellation CASH refund on Branch A — Manager A & Admin can list, filter, and confirm; Manager B is blocked.
+        String cancelCode = guestHold(guest, branchA[1], from, from.plusDays(1));
+        long cancelId = jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?", Long.class, cancelCode);
+        jdbc.update("UPDATE hotel.reservations SET status='CONFIRMED', hold_expires_at=NULL WHERE id=?", cancelId);
+        jdbc.update("INSERT INTO hotel.payments(reservation_id,amount,method,status,obligation_key) VALUES(?,100,'CASH','PAID',?)",
+                cancelId, UUID.randomUUID().toString());
+        jdbc.update("UPDATE hotel.room_cancellation_policies SET free_before_hours=24,late_fee_percent=0 WHERE room_type_id=?", branchA[1]);
+        var cancelled = mvc.perform(post("/api/v1/bookings/mine/" + cancelCode + "/cancel")
+                        .header("Authorization", guest).header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType("application/json").content(cancellationBody("Guest cancelled", 0, 100)))
+                .andExpect(status().isOk()).andReturn();
+        long cancelRefundId = json.readTree(cancelled.getResponse().getContentAsString()).path("refunds").get(0).path("id").asLong();
+
+        // Admin sees all branches (without branchId) and can filter by branchId + search query.
+        mvc.perform(get("/api/v1/reception/refunds").header("Authorization", admin).param("q", cancelCode))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.pendingCount").value(1))
+                .andExpect(jsonPath("$.items[0].refundId").value(cancelRefundId))
+                .andExpect(jsonPath("$.items[0].source").value("CANCELLATION"))
+                .andExpect(jsonPath("$.items[0].branchId").value(branchA[0]));
+        mvc.perform(get("/api/v1/reception/refunds").header("Authorization", admin).param("branchId", String.valueOf(branchB[0])))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+
+        // Manager A sees Branch A's queue; Manager B sees 0 and gets 403 if requesting Branch A or confirming Branch A's refund.
+        mvc.perform(get("/api/v1/reception/refunds").header("Authorization", managerA).param("q", cancelCode))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
+        mvc.perform(get("/api/v1/reception/refunds").header("Authorization", managerB))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get("/api/v1/reception/refunds").header("Authorization", managerB).param("branchId", String.valueOf(branchA[0])))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/reservations/" + cancelId + "/refunds/" + cancelRefundId + "/confirm-cash")
+                        .header("Authorization", managerB).contentType("application/json").content("{\"cashReturned\":true}"))
+                .andExpect(status().isForbidden());
+
+        // Manager A confirms the cancellation cash refund; status=DONE filter shows it with completedBy.
+        mvc.perform(post("/api/reservations/" + cancelId + "/refunds/" + cancelRefundId + "/confirm-cash")
+                        .header("Authorization", managerA).contentType("application/json").content("{\"cashReturned\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DONE"));
+        mvc.perform(get("/api/v1/reception/refunds").header("Authorization", admin).param("status", "DONE").param("q", cancelCode))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.doneCount").value(1))
+                .andExpect(jsonPath("$.items[0].status").value("DONE"))
+                .andExpect(jsonPath("$.items[0].completedBy").isNotEmpty());
+
+        // 2. Checkout surplus CASH refund on Branch A — checkout-context lookup, request by Manager A, confirm by Admin/Receptionist.
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        String stayCode = guestHold(guest, branchA[1], today, today.plusDays(1));
+        long stayId = jdbc.queryForObject("SELECT id FROM hotel.reservations WHERE code=?", Long.class, stayCode);
+        jdbc.update("UPDATE hotel.reservations SET status='CONFIRMED', hold_expires_at=NULL WHERE id=?", stayId);
+        long overpaidId = jdbc.queryForObject(
+                "INSERT INTO hotel.payments(reservation_id,amount,method,status,obligation_key) VALUES(?,180,'CASH','PAID',?) RETURNING id",
+                Long.class, stayId, UUID.randomUUID().toString());
+        mvc.perform(post("/api/reservations/" + stayId + "/checkin").header("Authorization", staffA)
+                        .contentType("application/json")
+                        .content("{\"roomIds\":[" + branchA[2] + "],\"guest\":{\"fullName\":\"Stay Guest\",\"identificationInfo\":\"CCCD998877\"}}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/v1/reception/refunds/checkout-context").header("Authorization", managerB).param("code", stayCode))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/reception/refunds/checkout-context").header("Authorization", managerA).param("code", stayCode))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reservationStatus").value("CHECKED_IN"))
+                .andExpect(jsonPath("$.surplusAmount").value(80))
+                .andExpect(jsonPath("$.unallocatedSurplus").value(80))
+                .andExpect(jsonPath("$.payments[0].paymentId").value(overpaidId));
+
+        var createdRefund = mvc.perform(post("/api/reservations/" + stayId + "/checkout/refunds")
+                        .header("Authorization", managerA).contentType("application/json")
+                        .content("{\"paymentId\":" + overpaidId + ",\"amount\":80,\"method\":\"CASH\",\"idempotencyKey\":\"MGR-CHK-REFUND-1\",\"reason\":\"Hoàn tiền dư khi trả phòng\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING")).andReturn();
+        long checkoutRefundId = json.readTree(createdRefund.getResponse().getContentAsString()).path("id").asLong();
+
+        // Pending checkout cash refund appears in /api/v1/reception/refunds as source=CHECKOUT and can be confirmed by Admin via unified confirm-cash!
+        mvc.perform(get("/api/v1/reception/refunds").header("Authorization", staffA).param("q", stayCode))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].refundId").value(checkoutRefundId))
+                .andExpect(jsonPath("$.items[0].source").value("CHECKOUT"));
+
+        mvc.perform(post("/api/reservations/" + stayId + "/refunds/" + checkoutRefundId + "/confirm-cash")
+                        .header("Authorization", admin).contentType("application/json").content("{\"cashReturned\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DONE"));
+
+        // Receptionist can now complete checkout cleanly with zero remaining/refund balance!
+        mvc.perform(post("/api/reservations/" + stayId + "/checkout").header("Authorization", staffA))
+                .andExpect(status().isOk());
     }
 }

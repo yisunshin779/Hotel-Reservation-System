@@ -17,4 +17,9 @@ public class ReceptionistContext {
         if (principal == null) throw new StayException(401,"AUTHENTICATION_REQUIRED","Cần đăng nhập qua module xác thực chung.");
         return repo.actorByEmail(principal.getName()).orElseThrow(() -> new StayException(403,"FORBIDDEN","Tài khoản không có quyền vận hành chi nhánh."));
     }
+    public Receptionist refundActor(HttpServletRequest request) {
+        var principal = request.getUserPrincipal();
+        if (principal == null) throw new StayException(401,"AUTHENTICATION_REQUIRED","Cần đăng nhập qua module xác thực chung.");
+        return repo.refundActorByEmail(principal.getName()).orElseThrow(() -> new StayException(403,"FORBIDDEN","Tài khoản không có quyền xử lý hoàn tiền."));
+    }
 }

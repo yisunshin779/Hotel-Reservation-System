@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import { LiveApi } from '../../api/backend'
@@ -87,7 +88,7 @@ export function Stay({ code }: { code: string }) {
           <p>Tổng hóa đơn: {vnd(bill.data.grossAmount)} · Cần thu: {vnd(bill.data.remainingAmount)} · Cần hoàn: {vnd(bill.data.refundAmount)}</p>
           {bill.data.remainingAmount > 0 && <><label><input style={{ width: 'auto' }} type="checkbox" checked={cashReceived} onChange={e => setCashReceived(e.target.checked)} /> Đã nhận đủ {vnd(bill.data.remainingAmount)} tiền mặt</label>
             <button className="btn" disabled={!cashReceived || settle.isPending || bill.isFetching} onClick={() => settle.mutate()}>Ghi nhận tiền mặt</button></>}
-          {bill.data.refundAmount > 0 && <p>Cần hoàn tiền theo giao dịch gốc trước khi đóng đơn. Liên hệ quản lý để xử lý.</p>}
+          {bill.data.refundAmount > 0 && <div className="op-actions" style={{ flexWrap: 'wrap', margin: '8px 0' }}><p style={{ margin: 0 }}>Đơn đang dư <b>{vnd(bill.data.refundAmount)}</b> cần hoàn trả theo giao dịch gốc trước khi đóng hóa đơn.</p><Link className="btn" to={'/dashboard/refunds?code=' + encodeURIComponent(r.code)}>Xử lý hoàn tiền dư ({vnd(bill.data.refundAmount)})</Link></div>}
           <button className="btn primary" disabled={checkout.isPending || settle.isPending || bill.isFetching || bill.data.remainingAmount > 0 || bill.data.refundAmount > 0}
             onClick={() => { if (confirm('Xác nhận khách trả phòng và đóng hóa đơn?')) checkout.mutate() }}>Xác nhận trả phòng</button>
         </>}

@@ -29,7 +29,7 @@ Các cổng 5173, 8080, 8025, 5434 phải còn trống. Nếu đang chạy app b
 | Dọn phòng | housekeeping@example.com |
 | Admin | admin@example.com |
 
-Mật khẩu mặc định: `DemoHotel123` (đổi bằng `HOTEL_LOCAL_DEMO_PASSWORD` trước lần chạy đầu). Seed tạo 3 chi nhánh, 9 hạng phòng, 54 phòng; chỉ bật trong profile development. Seed giữ tài khoản/phòng đã có và không reset mật khẩu khi restart.
+Mật khẩu mặc định: `DemoHotel123` (đổi bằng `HOTEL_LOCAL_DEMO_PASSWORD` trước lần chạy đầu). Seed tạo 3 chi nhánh, 9 hạng phòng, 180 phòng (mỗi chi nhánh 5 tầng × 12 phòng = 60 phòng); chỉ bật trong profile development. Seed giữ tài khoản/phòng đã có và không reset mật khẩu khi restart.
 
 ```powershell
 # Xem lỗi khởi động
@@ -51,7 +51,7 @@ Bản hiện tại giữ nguyên tên và nội dung migration V8–V39 của ba
 ## Trạng thái bàn giao hiện tại
 
 - Đã nối các màn hình và API được liệt kê bên dưới. Máy mới cần thiết lập database/công cụ theo hướng dẫn; bộ tự cài Windows một lệnh chưa hoàn thiện.
-- Seed development hiện có 5 tài khoản demo, 3 chi nhánh, 9 hạng phòng và 54 phòng trên database trống. Đơn, đánh giá, hóa đơn và dịch vụ mẫu đầy đủ chưa được bổ sung; các danh sách đó có thể trống cho đến khi tạo dữ liệu qua ứng dụng.
+- Seed development hiện có 5 tài khoản demo, 3 chi nhánh, 9 hạng phòng và 180 phòng (5 tầng – 60 phòng/chi nhánh) trên database trống. Đơn, đánh giá, hóa đơn và dịch vụ mẫu đầy đủ chưa được bổ sung; các danh sách đó có thể trống cho đến khi tạo dữ liệu qua ứng dụng.
 - Mỗi máy dùng database riêng sẽ có cùng dữ liệu mẫu ban đầu, nhưng các giao dịch phát sinh không tự đồng bộ giữa các máy. Chưa có server/database dùng chung.
 - Bộ Docker đã có cấu hình nhưng chưa chạy kiểm chứng container thực tế trên máy phát triển này.
 

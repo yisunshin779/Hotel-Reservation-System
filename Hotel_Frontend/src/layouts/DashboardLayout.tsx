@@ -29,7 +29,7 @@ const GROUPS: { title: string; adminOnly: boolean; items: NavItem[] }[] = [
         { to: '/dashboard/walk-in', label: 'Đặt phòng tại quầy', roles: ['receptionist'] },
         { to: '/dashboard/support', label: 'Yêu cầu hỗ trợ', roles: ['receptionist'] },
         { to: '/dashboard/maintenance', label: 'Bảo trì phòng', roles: ['receptionist', 'admin'] },
-        { to: '/dashboard/refunds', label: 'Hoàn tiền mặt', roles: ['receptionist', 'admin'] },
+        { to: '/dashboard/refunds', label: 'Hoàn tiền mặt', roles: ['receptionist', 'manager', 'admin'] },
       ] : []),
     ],
   },

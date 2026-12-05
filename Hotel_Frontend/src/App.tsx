@@ -99,6 +99,8 @@ export default function App() {
           <Route element={<RequireRole roles={BACKEND_ENABLED ? ['receptionist', 'admin'] : ['receptionist', 'admin', 'manager']} />}>
             <Route path="reservations" element={BACKEND_ENABLED ? <LiveReceptionPage /> : <ReservationsPage />} />
             <Route path="maintenance" element={<LiveMaintenancePage />} />
+          </Route>
+          <Route element={<RequireRole roles={['receptionist', 'manager', 'admin']} />}>
             <Route path="refunds" element={<LiveRefundsPage />} />
           </Route>
           <Route element={<RequireRole roles={['receptionist']} />}>
