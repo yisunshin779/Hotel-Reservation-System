@@ -51,6 +51,7 @@ const LiveMaintenancePage = lazy(() => import('./pages/dashboard/LiveMaintenance
 const LivePricingPage = lazy(() => import('./pages/dashboard/LivePricingPage'))
 const LiveBranchesPage = lazy(() => import('./pages/dashboard/LiveBranchesPage'))
 const LiveServicesPage = lazy(() => import('./pages/dashboard/LiveServicesPage'))
+const LiveAmenityRequestsPage = lazy(() => import('./pages/dashboard/LiveAmenityRequestsPage'))
 
 export default function App() {
   const role = useAuth(s => s.user?.role)
@@ -105,6 +106,9 @@ export default function App() {
           </Route>
           <Route element={<RequireRole roles={['receptionist', 'manager', 'admin']} />}>
             <Route path="refunds" element={<LiveRefundsPage />} />
+          </Route>
+          <Route element={<RequireRole roles={['receptionist', 'admin']} />}>
+            <Route path="amenity-requests" element={<LiveAmenityRequestsPage />} />
           </Route>
           <Route element={<RequireRole roles={['receptionist']} />}>
             <Route path="support" element={<LiveSupportPage />} />

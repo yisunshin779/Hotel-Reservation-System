@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { NavLink } from 'react-router-dom'
 export const ROOM_STATUS: Record<string, string> = { PENDING_PAYMENT: 'Chờ thanh toán', CONFIRMED: 'Đã xác nhận', CHECKED_IN: 'Đang lưu trú', CHECKED_OUT: 'Đã trả phòng', CANCELLED: 'Đã hủy', EXPIRED: 'Hết hạn giữ phòng', NO_SHOW: 'Không đến' }
 export const PAYMENT_STATUS: Record<string, string> = { PAID: 'Đã thanh toán', PARTIAL: 'Đã thanh toán một phần', PENDING: 'Chờ thanh toán', UNPAID: 'Chưa thanh toán', REFUNDED: 'Đã hoàn tiền', NOT_DUE: 'Không còn yêu cầu thanh toán', NOT_REQUESTED: 'Chưa phát sinh thanh toán' }
-export const SERVICE_STATUS: Record<string, string> = { PENDING: 'Chờ xác nhận', CONFIRMED: 'Đã xác nhận', COMPLETED: 'Đã hoàn thành', CANCELLED: 'Đã hủy' }
+export const SERVICE_STATUS: Record<string, string> = { PENDING: 'Chờ xác nhận', CONFIRMED: 'Đã xác nhận', COMPLETED: 'Đã hoàn thành', CANCELLED: 'Đã hủy', REJECTED: 'Đã từ chối' }
 export function HistoryNav() {
   return <nav className="history-switch" aria-label="Lịch sử đặt chỗ"><NavLink to="/my-bookings">Đơn đặt phòng</NavLink><NavLink to="/my-amenities">Lịch dịch vụ</NavLink></nav>
 }

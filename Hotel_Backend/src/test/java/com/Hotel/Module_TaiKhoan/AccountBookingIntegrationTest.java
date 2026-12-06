@@ -1995,9 +1995,9 @@ class AccountBookingIntegrationTest {
                 """,Long.class,reviewed,type);
         var reviewCreated=legacy.queryForObject("SELECT created_at FROM hotel.reviews WHERE id=?",java.sql.Timestamp.class,oldReview);
 
-        assertEquals(31, flyway.migrate().migrationsExecuted);
+        assertEquals(32, flyway.migrate().migrationsExecuted);
         assertEquals(0, flyway.migrate().migrationsExecuted);
-        assertEquals("42", flyway.info().current().getVersion().getVersion());
+        assertEquals("43", flyway.info().current().getVersion().getVersion());
         // V35 notifies holds cancelled from now on; a hold expired before the upgrade is not notified retroactively.
         assertEquals(0, legacy.queryForObject("SELECT count(*) FROM hotel.reservation_notice_requests WHERE reservation_id=?", Integer.class, held));
         var preserved=legacy.queryForMap("SELECT * FROM hotel.reviews WHERE id=?",oldReview);
@@ -3089,7 +3089,7 @@ class AccountBookingIntegrationTest {
 
         var flyway=Flyway.configure().dataSource(source).schemas("hotel").load();
         flyway.migrate();
-        assertEquals("42",flyway.info().current().getVersion().getVersion());
+        assertEquals("43",flyway.info().current().getVersion().getVersion());
         assertEquals(usages,rowsDigest(db,"service_usages"));assertEquals(invoices,rowsDigest(db,"invoices"));assertEquals(lines,rowsDigest(db,"invoice_lines"));
         assertEquals(List.of(laundry,minibar,elsewhere),db.queryForList("SELECT id FROM hotel.services ORDER BY id",Long.class));
         assertEquals("LAUNDRY",db.queryForObject("SELECT service_group FROM hotel.services WHERE id=?",String.class,laundry));
@@ -3158,7 +3158,7 @@ class AccountBookingIntegrationTest {
         conflictDb.update("UPDATE hotel.services SET name='Giặt áo chuyên sâu',version=version+1 WHERE id=?",upperLabel);
         assertTrue(conflictDb.queryForList(preflight).isEmpty());
         conflictFlyway.migrate();
-        assertEquals("42",conflictFlyway.info().current().getVersion().getVersion());
+        assertEquals("43",conflictFlyway.info().current().getVersion().getVersion());
         assertEquals(conflictUsages,rowsDigest(conflictDb,"service_usages"));
         assertEquals(serviceIds,conflictDb.queryForList("SELECT id FROM hotel.services ORDER BY id",Long.class));
         assertFalse(conflictDb.queryForObject("SELECT active FROM hotel.services WHERE id=?",Boolean.class,stoppedWater),"the stopped service stays stopped");
@@ -5627,6 +5627,52 @@ class AccountBookingIntegrationTest {
     }
 
     @Test
+    void amenityRequestsAreReviewedWithinStaffBranchAndVisibleToGuest() throws Exception {
+        long[] branch=stayFixture("Amenity Review",1);
+        long[] elsewhere=stayFixture("Amenity Elsewhere",1);
+        registerAndVerify("amenity-review-guest@example.test");
+        String guest=loginBearer("amenity-review-guest@example.test");
+        String reception=linkedBearer("amenity-review-reception@example.test",
+            fixtureUser("amenity-review-reception@example.test","!",role("RECEPTIONIST"),branch[0]));
+        String other=linkedBearer("amenity-review-other@example.test",
+            fixtureUser("amenity-review-other@example.test","!",role("RECEPTIONIST"),elsewhere[0]));
+        String admin=linkedBearer("amenity-review-admin@example.test",
+            fixtureUser("amenity-review-admin@example.test","!",role("ADMIN"),null));
+        String request="{\"amenityId\":\"pool\",\"branchId\":"+branch[0]+",\"date\":\""+LocalDate.now().plusDays(5)+"\",\"time\":\"15:00\",\"guests\":2}";
+        var result=mvc.perform(post("/api/v1/amenity-bookings").header("Authorization",guest)
+            .contentType("application/json").content(request)).andExpect(status().isCreated()).andReturn();
+        String id=json.readTree(result.getResponse().getContentAsString()).path("id").asText();
+        mvc.perform(get("/api/v1/amenity-bookings/staff").header("Authorization",guest)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/amenity-bookings/staff").header("Authorization",other)).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get("/api/v1/amenity-bookings/staff").header("Authorization",admin).param("status","PENDING"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].booking.id").value(id));
+        String confirm="{\"action\":\"CONFIRM\",\"note\":\"See you soon\"}";
+        mvc.perform(post("/api/v1/amenity-bookings/staff/"+id+"/decision").header("Authorization",other)
+            .contentType("application/json").content(confirm)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/amenity-bookings/staff/"+id+"/decision").header("Authorization",reception)
+            .contentType("application/json").content(confirm)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("CONFIRMED"));
+        mvc.perform(get("/api/v1/amenity-bookings/mine").header("Authorization",guest).param("status","CONFIRMED"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].decisionNote").value("See you soon"));
+        mvc.perform(post("/api/v1/amenity-bookings/staff/"+id+"/decision").header("Authorization",reception)
+            .contentType("application/json").content(confirm)).andExpect(status().isConflict());
+        mvc.perform(post("/api/v1/amenity-bookings/staff/"+id+"/decision").header("Authorization",reception)
+            .contentType("application/json").content("{\"action\":\"COMPLETE\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"));
+        result=mvc.perform(post("/api/v1/amenity-bookings").header("Authorization",guest)
+            .contentType("application/json").content(request.replace("pool","bar"))).andExpect(status().isCreated()).andReturn();
+        String rejected=json.readTree(result.getResponse().getContentAsString()).path("id").asText();
+        mvc.perform(post("/api/v1/amenity-bookings/staff/"+rejected+"/decision").header("Authorization",reception)
+            .contentType("application/json").content("{\"action\":\"REJECT\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/amenity-bookings/staff/"+rejected+"/decision").header("Authorization",reception)
+            .contentType("application/json").content("{\"action\":\"REJECT\",\"note\":\"Fully booked\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("REJECTED"));
+        mvc.perform(get("/api/v1/amenity-bookings/mine").header("Authorization",guest).param("status","REJECTED"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].decisionNote").value("Fully booked"));
+    }
+
+    @Test
     void historyServiceInputAndIdentityAreValidated() throws Exception {
         long[] fixture=stayFixture("Service Validation",1);
         registerAndVerify("compat-history-validation@example.test");String token=loginBearer("compat-history-validation@example.test");
@@ -5835,7 +5881,7 @@ class AccountBookingIntegrationTest {
         assertEquals(teamHistory,local.queryForList("SELECT version,script,checksum FROM hotel.flyway_schema_history WHERE success AND (version IS NULL OR version::numeric<=39) ORDER BY installed_rank"));
         assertNotNull(local.queryForObject("SELECT to_regclass('hotel.amenity_bookings')",String.class));
         assertNotNull(local.queryForObject("SELECT to_regclass('hotel.role_registration_requests')",String.class));
-        assertEquals("42",migrated.info().current().getVersion().getVersion());
+        assertEquals("43",migrated.info().current().getVersion().getVersion());
         assertEquals(rooms,local.queryForObject("SELECT count(*) FROM hotel.rooms",Long.class));
         assertEquals(accountCount,local.queryForObject("SELECT count(*) FROM hotel.account",Long.class));
         tx.executeWithoutResult(status->seed.run(null));

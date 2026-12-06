@@ -24,4 +24,15 @@ public class AmenityBookingController {
     @PostMapping("/{id}/cancel") public AmenityBookingService.Entry cancel(Authentication auth,@PathVariable UUID id) {
         return service.cancel(AccountSessions.current(auth),id);
     }
+    @GetMapping("/staff")
+    public HistoryPage<AmenityBookingService.StaffEntry> staff(Authentication auth,
+        @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,
+        @RequestParam(defaultValue="ALL") String status) {
+        return service.staffList(auth.getName(),AccountSessions.current(auth),page,size,status);
+    }
+    public record Decision(String action,String note) {}
+    @PostMapping("/staff/{id}/decision")
+    public AmenityBookingService.Entry decide(Authentication auth,@PathVariable UUID id,@RequestBody Decision request) {
+        return service.decide(auth.getName(),AccountSessions.current(auth),id,request.action(),request.note());
+    }
 }

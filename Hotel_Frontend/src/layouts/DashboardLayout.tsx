@@ -27,6 +27,7 @@ const GROUPS: { title: string; adminOnly: boolean; items: NavItem[] }[] = [
       { to: '/dashboard/rooms', label: BACKEND_ENABLED ? 'Phòng & hạng phòng' : 'Sơ đồ phòng', roles: ['manager', 'admin'] },
       { to: '/dashboard/housekeeping', label: 'Dọn phòng', roles: ['receptionist', 'housekeeping'] },
       { to: '/dashboard/reservations', label: 'Đơn đặt phòng', roles: ['receptionist', 'admin'] },
+      ...(BACKEND_ENABLED ? [{ to: '/dashboard/amenity-requests', label: 'Đơn đặt tiện ích', roles: ['receptionist', 'admin'] }] : []),
       ...(BACKEND_ENABLED ? [
         { to: '/dashboard/walk-in', label: 'Đặt phòng tại quầy', roles: ['receptionist'] },
         { to: '/dashboard/support', label: 'Yêu cầu hỗ trợ', roles: ['receptionist'] },
@@ -60,6 +61,7 @@ const TITLES: Record<string, string> = {
   '/dashboard/services': 'Dịch vụ tính phí',
   '/dashboard/housekeeping': 'Công việc dọn phòng',
   '/dashboard/reservations': 'Đơn đặt phòng',
+  '/dashboard/amenity-requests': 'Đơn đặt tiện ích',
   '/dashboard/reports': 'Báo cáo',
   '/dashboard/pricing': 'Giá & khuyến mãi',
   '/dashboard/reviews': 'Đánh giá',

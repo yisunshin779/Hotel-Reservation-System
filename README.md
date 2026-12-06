@@ -44,7 +44,7 @@ Không dùng `down -v` nếu cần giữ dữ liệu. Không commit `.env.dev`, 
 
 ## Nâng cấp database đang có
 
-Bản hiện tại giữ nguyên tên và nội dung migration V8–V39 của backend nhóm tại `83023ec`. Các phần bổ sung nằm ở `V40__amenity_booking_history.sql`, `V41__role_registration_requests.sql` và `V42__housekeeping_assignments.sql`. Database đã chạy đúng migration nhóm đến V39 có thể nâng tiếp V40–V42 sau khi sao lưu và đối chiếu cấu hình.
+Bản hiện tại giữ nguyên tên và nội dung migration V8–V39 của backend nhóm tại `83023ec`. Các phần bổ sung nằm ở V40–V43, gồm lịch đặt tiện ích, yêu cầu vai trò, phân công dọn phòng và duyệt đơn tiện ích. Database đã chạy đúng migration nhóm đến V39 có thể nâng tiếp V40–V43 sau khi sao lưu và đối chiếu cấu hình.
 
 **Database từng chạy bản tích hợp cũ có amenity ở V14, role requests ở V15 hoặc migration nhóm bị dời sang V16–V41:** chưa được trỏ trực tiếp vào bản này. Việc chuyển dữ liệu local từ lịch sử cũ đang làm dở. Giữ database cũ, dùng database dev mới để thử hoặc chờ hoàn tất chuyển dữ liệu. Không sửa lịch sử Flyway, checksum, chạy repair hay xóa dữ liệu để bỏ qua lỗi.
 

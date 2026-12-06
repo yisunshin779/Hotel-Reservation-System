@@ -65,7 +65,7 @@ Bài kiểm tra QR bao gồm tài khoản có số 0 đầu, số tiền, mã th
 ## Lịch sử đặt phòng và dịch vụ
 
 Trong menu Chuyến đi của bạn, Đơn của tôi mở danh sách phòng theo tài khoản, có bộ lọc trạng thái đặt phòng/thanh toán, phân trang, sao chép mã và mở chi tiết/thanh toán trực tiếp. Tra cứu bằng mã vẫn nằm trong mục mở rộng dưới danh sách.
-Lịch dịch vụ của tôi lấy dữ liệu từ backend. Đặt lịch mới cần chọn chi nhánh, được lưu qua /api/v1/amenity-bookings và xem lại sau khi đăng nhập trên thiết bị khác. Hủy yêu cầu đang PENDING chuyển thành CANCELLED và giữ lịch sử. Dữ liệu cũ trong localStorage vẫn hiển thị riêng dưới mục Lịch cũ trên thiết bị này; chế độ demo tiếp tục lưu trên trình duyệt.
+Lịch dịch vụ của tôi lấy dữ liệu từ backend. Đặt lịch mới cần chọn chi nhánh, được lưu qua /api/v1/amenity-bookings và xem lại sau khi đăng nhập trên thiết bị khác. Hủy yêu cầu đang PENDING chuyển thành CANCELLED và giữ lịch sử. Lễ tân xem và duyệt yêu cầu của chi nhánh mình tại Đơn đặt tiện ích; Admin xem toàn hệ thống. Nhân viên có thể xác nhận, từ chối kèm lý do hoặc đánh dấu hoàn thành; khách thấy kết quả trong Đơn của tôi. Danh mục Dịch vụ tính phí là luồng ghi vào hóa đơn kỳ ở riêng. Dữ liệu cũ trong localStorage vẫn hiển thị riêng dưới mục Lịch cũ trên thiết bị này; chế độ demo tiếp tục lưu trên trình duyệt.
 Thanh toán phòng dựa vào giao dịch PAID và hoàn tiền DONE, dùng tổng hóa đơn CLOSED nếu đã có. QR chuyển khoản thật chưa tự đối soát nên không được tự gắn PAID. Yêu cầu dịch vụ chưa có báo giá/thu tiền; hiển thị Chưa phát sinh thanh toán, không hiển thị giả giá 0 hoặc đã thu tiền.
 Backend cần Flyway V40. Các API lịch sử không nhận accountId/userId từ phía khách để chọn chủ đơn.
 

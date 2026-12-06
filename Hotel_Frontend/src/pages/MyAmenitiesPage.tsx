@@ -32,6 +32,7 @@ export default function MyAmenitiesPage() {
       <h2>{item?.name ?? 'Dịch vụ'}</h2>{remote && <p className="history-room-name">{(booking as ServiceHistory).branchName}</p>}
       <div className="history-info"><span>Ngày sử dụng <b>{historyDate(booking.date)}</b></span><span>Giờ dự kiến <b>{booking.time.slice(0, 5)}</b></span><span>Số khách <b>{booking.guests} người</b></span><span>Ngày đặt <b>{historyDate(booking.createdAt)}</b></span></div>
       {booking.note && <p className="history-service-note">Ghi chú: {booking.note}</p>}
+      {remote && (booking as ServiceHistory).decisionNote && <p className="history-service-note">Phản hồi từ chi nhánh: {(booking as ServiceHistory).decisionNote}</p>}
       <div className="history-card-bottom"><div><span className="history-badge payment-not_requested">Chưa phát sinh thanh toán</span><p className="history-note">{remote ? 'Yêu cầu đã được lưu trong tài khoản. Giá và khả năng nhận lịch cần được chi nhánh xác nhận.' : 'Lịch cũ lưu trên thiết bị này, chưa được gửi tới khách sạn.'}</p></div>
         {status === 'PENDING' && <button className="btn" disabled={cancel.isPending} onClick={() => {
           if (!confirm('Hủy yêu cầu đặt lịch này? Lịch sử vẫn được giữ lại.')) return
