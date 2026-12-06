@@ -10,6 +10,9 @@ spring:
     url: ${HOTEL_DB_URL:${DB_URL:jdbc:postgresql://localhost:5433/hotel_db}}
     username: ${HOTEL_DB_USER:${DB_USERNAME:hotel_admin}}
     password: ${HOTEL_DB_PASSWORD:${DB_PASSWORD:}}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 2
   jpa:
     open-in-view: false
     hibernate:
@@ -35,6 +38,7 @@ spring:
           timeout: ${HOTEL_SMTP_READ_TIMEOUT_MS:10000}
           writetimeout: ${HOTEL_SMTP_WRITE_TIMEOUT_MS:10000}
 server:
+  port: ${PORT:8080}
   error:
     include-message: never
 

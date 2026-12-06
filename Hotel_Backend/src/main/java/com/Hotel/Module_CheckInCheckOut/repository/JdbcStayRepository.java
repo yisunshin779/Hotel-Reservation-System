@@ -1,5 +1,20 @@
 package com.Hotel.Module_CheckInCheckOut.repository;
 
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
+
 import com.Hotel.Module_CheckInCheckOut.entity.Bill;
 import com.Hotel.Module_CheckInCheckOut.entity.BillingPolicy;
 import com.Hotel.Module_CheckInCheckOut.entity.Invoice;
@@ -15,13 +30,6 @@ import com.Hotel.Module_CheckInCheckOut.entity.Room;
 import com.Hotel.Module_CheckInCheckOut.entity.RoomAssignment;
 import com.Hotel.Module_CheckInCheckOut.entity.StayException;
 import com.Hotel.Module_CheckInCheckOut.entity.StayGuest;
-import java.math.BigDecimal;
-import java.sql.*;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.util.*;
-import org.springframework.jdbc.core.*;
-import org.springframework.stereotype.Repository;
 
 @Repository
 public class JdbcStayRepository implements StayRepository {
@@ -225,9 +233,17 @@ public class JdbcStayRepository implements StayRepository {
               AND NOT maintained AND NOT assigned ORDER BY room_type_id,room_number,id
             """,roomMapper,r.checkOut(),from,r.branchId());
     }
-    @Override public void lockTypes(List<Long> types) {
-        types.stream().distinct().sorted().forEach(type -> jdbc.query("SELECT pg_advisory_xact_lock(7101,?::integer)",rs->{while(rs.next()){}},type));
-    }
+    @Override
+public void lockTypes(List<Long> types) {
+    types.stream().distinct().sorted().forEach(type ->
+        jdbc.query("SELECT pg_advisory_xact_lock(7101,?::integer)", rs -> {
+            while (rs.next()) {
+                // Đọc hết ResultSet để kích hoạt khóa giao dịch trên PostgreSQL
+            }
+            return null;
+        }, type)
+    );
+}
     @Override public long roomType(long id) {
         return jdbc.queryForList("SELECT room_type_id FROM hotel.rooms WHERE id=?",Long.class,id).stream().findFirst()
             .orElseThrow(()->new StayException(404,"ROOM_NOT_FOUND","Không tìm thấy phòng."));

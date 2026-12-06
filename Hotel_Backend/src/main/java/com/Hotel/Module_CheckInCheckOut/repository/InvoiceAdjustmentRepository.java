@@ -1,16 +1,19 @@
 package com.Hotel.Module_CheckInCheckOut.repository;
 
-import com.Hotel.Module_CheckInCheckOut.entity.InvoiceAdjustment;
-import com.Hotel.Module_CheckInCheckOut.entity.InvoiceAdjustmentLine;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.*;
+import java.util.List;
+import java.util.Optional;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+
+import com.Hotel.Module_CheckInCheckOut.entity.InvoiceAdjustment;
+import com.Hotel.Module_CheckInCheckOut.entity.InvoiceAdjustmentLine;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Repository
 public class InvoiceAdjustmentRepository {
@@ -21,8 +24,9 @@ public class InvoiceAdjustmentRepository {
     }
     // Global request-key lock is acquired before the reservation lock on every write.
     public void lockKey(String key) {
-        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,1903))", rs -> {
-            while (rs.next()) { /* acquire transaction-scoped lock */ }
+    jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,1903))", rs -> {
+        while (rs.next()) { /* acquire transaction-scoped lock */ }
+        return null;
         }, key);
     }
     public Optional<InvoiceAdjustment> byKey(String key) {
