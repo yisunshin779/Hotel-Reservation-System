@@ -123,6 +123,7 @@ export default function LoginPage() {
           <button className="btn primary shine" disabled={loading || !role}>
             {loading ? t('Đang xử lý...') : t('Đăng nhập')}
           </button>
+          {loading && !USE_MOCK_AUTH && <p className="mut" role="status">Đang kết nối máy chủ. Nếu máy chủ vừa khởi động lại, lần đầu có thể mất khoảng một phút.</p>}
           </fieldset>
 
           <div className="auth-links">

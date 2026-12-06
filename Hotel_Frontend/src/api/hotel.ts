@@ -6,6 +6,7 @@ import { backendRole } from '../components/RoleChoice'
 
 export const USE_MOCK = true // Dữ liệu giả cho các module chưa có API phù hợp.
 export const USE_MOCK_AUTH = import.meta.env.VITE_USE_MOCK_AUTH !== 'false'
+const AUTH_STARTUP_TIMEOUT_MS = 90_000
 
 // ---------- Đăng nhập ----------
 const MOCK_USERS: Record<string, { password: string; user: User }> = {
@@ -53,10 +54,11 @@ export const AuthApi = {
       if (role && role !== found.user.role) throw new Error('Tài khoản không có vai trò đã chọn.')
       return { token: 'mock-token', user: found.user }
     }
-    const response = await api.post('/v1/auth/login', { email: email.trim().toLowerCase(), matKhau: password, role: role ? backendRole(role) : undefined })
+    const response = await api.post('/v1/auth/login', { email: email.trim().toLowerCase(), matKhau: password, role: role ? backendRole(role) : undefined }, { timeout: AUTH_STARTUP_TIMEOUT_MS })
     const auth = response.data.data as { token: string }
     const profile = await api.get('/v1/accounts/me', {
       headers: { Authorization: `Bearer ${auth.token}` },
+      timeout: AUTH_STARTUP_TIMEOUT_MS,
     })
     return { token: auth.token, user: mapBackendUser(profile.data.data) }
   },
