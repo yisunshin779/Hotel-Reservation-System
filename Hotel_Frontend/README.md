@@ -77,7 +77,7 @@ Khởi động stack local, nạp inventory nếu còn trống, rồi từ thư 
 
 Công cụ chỉ kết nối su_hotel_local trên 127.0.0.1:5433 và không sửa/tăng quyền tài khoản có sẵn. Nó tạo tài khoản Account đã kích hoạt, danh tính nghiệp vụ và liên kết một-một; nhân viên thuộc chi nhánh active đầu tiên. Khách có hồ sơ customer. Basic không được cấp mật khẩu demo; dùng JWT qua màn hình đăng nhập.
 Tài khoản: khach@example.com (khách), letan@example.com (lễ tân), admin@example.com (admin), manager@example.com (quản lý), housekeeping@example.com (dọn phòng). Mật khẩu mẫu chung: DemoHotel123. Nếu mật khẩu đã đổi, nhập mật khẩu mới thủ công; chạy lại công cụ không đặt lại mật khẩu.
-Trong .env.local đặt VITE_USE_MOCK_AUTH=false và VITE_SHOW_DEMO_ACCOUNTS=true để hiện nút điền nhanh khi mở bằng localhost/127.0.0.1. Nút chỉ điền thông tin; backend vẫn kiểm tra mật khẩu, JWT và vai trò. Bản triển khai mặc định tắt các nút này. Tài khoản tự đăng ký chọn vai trò; khách xác thực email là dùng được, vai trò nội bộ cần Admin duyệt trước khi đăng nhập.
+Trong .env.local đặt VITE_USE_MOCK_AUTH=false và VITE_SHOW_DEMO_ACCOUNTS=true để hiện nút điền nhanh khi mở bằng localhost/127.0.0.1. Nút chỉ điền thông tin; backend vẫn kiểm tra mật khẩu, JWT và vai trò. Bản triển khai mặc định tắt các nút này. Tài khoản tự đăng ký chọn vai trò; khách dùng được ngay, vai trò nội bộ cần Admin duyệt trước khi đăng nhập. Tài khoản demo server chung được liệt kê trong README backend, dùng mật khẩu cấu hình riêng trên Render.
 
 ## Đăng nhập và đăng ký theo vai trò
 

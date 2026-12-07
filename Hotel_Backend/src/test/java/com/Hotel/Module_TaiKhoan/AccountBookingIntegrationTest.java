@@ -5942,6 +5942,40 @@ class AccountBookingIntegrationTest {
     }
 
     @Test
+    void serverDemoSeedCreatesFiveSharedRolesWithoutChangingExistingDataOnRestart() throws Exception {
+        long branch = stayFixture("Server Demo Branch", 0)[0];
+        long roomsBefore = jdbc.queryForObject("SELECT count(*) FROM hotel.rooms", Long.class);
+        long branchesBefore = jdbc.queryForObject("SELECT count(*) FROM hotel.branches", Long.class);
+        var seed = new com.Hotel.config.ServerDemoAccountSeed(jdbc,
+                new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(), "ServerDemo2026");
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+        tx.executeWithoutResult(status -> seed.run(null));
+        String hash = jdbc.queryForObject("SELECT mat_khau FROM hotel.account WHERE email='demo-admin@suhotel.test'", String.class);
+        assertTrue(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().matches("ServerDemo2026", hash));
+        assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM hotel.account WHERE email LIKE 'demo-%@suhotel.test'", Integer.class));
+        assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM hotel.account_user_links l JOIN hotel.account a ON a.id=l.account_id WHERE a.email LIKE 'demo-%@suhotel.test'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM hotel.customers WHERE email='demo-khach@suhotel.test'", Integer.class));
+        assertEquals(3, jdbc.queryForObject("""
+                SELECT count(*) FROM hotel.account a JOIN hotel.account_user_links l ON l.account_id=a.id
+                JOIN hotel.users u ON u.id=l.user_id WHERE a.email LIKE 'demo-%@suhotel.test' AND u.branch_id=?
+                """, Integer.class, branch));
+        assertEquals(roomsBefore, jdbc.queryForObject("SELECT count(*) FROM hotel.rooms", Long.class));
+        assertEquals(branchesBefore, jdbc.queryForObject("SELECT count(*) FROM hotel.branches", Long.class));
+        tx.executeWithoutResult(status -> new com.Hotel.config.ServerDemoAccountSeed(jdbc,
+                new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(), "DifferentDemo2026").run(null));
+        assertEquals(hash, jdbc.queryForObject("SELECT mat_khau FROM hotel.account WHERE email='demo-admin@suhotel.test'", String.class));
+        assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM hotel.account WHERE email LIKE 'demo-%@suhotel.test'", Integer.class));
+        for (String[] login : new String[][]{
+                {"demo-khach@suhotel.test", "GUEST"}, {"demo-letan@suhotel.test", "RECEPTIONIST"},
+                {"demo-quanly@suhotel.test", "MANAGER"}, {"demo-donphong@suhotel.test", "HOUSEKEEPING"},
+                {"demo-admin@suhotel.test", "ADMIN"}}) {
+            mvc.perform(post("/api/v1/auth/login").contentType("application/json").content(
+                    "{\"email\":\"" + login[0] + "\",\"matKhau\":\"ServerDemo2026\",\"role\":\"" + login[1] + "\"}"))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    @Test
     void cashRefundsWorkAcrossAdminManagerAndReceptionistIncludingCheckoutSurplus() throws Exception {
         long[] branchA = stayFixture("Refund Role Branch A", 2);
         long[] branchB = stayFixture("Refund Role Branch B", 1);

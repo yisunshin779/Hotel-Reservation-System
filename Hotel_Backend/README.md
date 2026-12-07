@@ -10,6 +10,20 @@ Khách đăng ký xong có thể đăng nhập ngay. Yêu cầu đăng ký nhân
 
 Quên mật khẩu vẫn gửi liên kết dùng một lần, có hiệu lực 30 phút. Trên Render Free, cấu hình dịch vụ email qua HTTPS (Resend): xác minh tên miền gửi trong Resend, tạo API key có quyền gửi, rồi đặt `HOTEL_RESEND_API_KEY` và `HOTEL_MAIL_FROM` (ví dụ `Sứ Hotel <no-reply@ten-mien-da-xac-minh>` ) trong **Environment của backend trên Render**. Đặt `HOTEL_FRONTEND_BASE_URL` thành URL Vercel thực tế và giữ `HOTEL_NOTIFICATIONS_ENABLED=true`; sau đó redeploy backend và thử “Quên mật khẩu” với một tài khoản đang hoạt động. Không đưa API key vào Vercel hoặc Git. Nếu chưa đặt API key, backend tiếp tục dùng SMTP để phát email tại local qua Mailpit. Một tài khoản Resend chưa xác minh tên miền chỉ gửi thử giới hạn, chưa gửi được tới khách bất kỳ.
 
+## Tài khoản demo trên server chung
+
+Trong **Environment của backend Render**, đặt `HOTEL_DEMO_ACCOUNTS_ENABLED=true` và `HOTEL_DEMO_PASSWORD` thành mật khẩu riêng có ít nhất 12 ký tự Latin và số. Redeploy backend một lần. Seed tạo năm tài khoản dùng chung trong database server, không tạo thêm chi nhánh/phòng và không thay đổi tài khoản hay mật khẩu đã tồn tại:
+
+| Vai trò | Email |
+| --- | --- |
+| Khách | `demo-khach@suhotel.test` |
+| Lễ tân | `demo-letan@suhotel.test` |
+| Quản lý | `demo-quanly@suhotel.test` |
+| Dọn phòng | `demo-donphong@suhotel.test` |
+| Admin | `demo-admin@suhotel.test` |
+
+Ba tài khoản nhân viên được gắn vào chi nhánh đang hoạt động có ID nhỏ nhất. Nếu database chưa có chi nhánh hoạt động, seed chỉ tạo Khách và Admin; tạo chi nhánh trong trang Admin rồi restart backend để tạo ba tài khoản còn lại. Sau khi seed xong, có thể tắt `HOTEL_DEMO_ACCOUNTS_ENABLED`; tài khoản đã tạo vẫn còn trong database. Email `.test` chỉ dùng đăng nhập demo, không nhận được thư đặt lại mật khẩu. Hãy khóa hoặc xóa các tài khoản demo sau buổi báo cáo.
+
 | Phạm vi | Dữ liệu và xác thực hiện tại |
 | --- | --- |
 | Account và Booking | JWT từ `hotel.account`. Chế độ canonical ghi đơn vào `hotel.reservations` và trả mã UUID. Chế độ cũ ghi vào `hotel.reservation`. |

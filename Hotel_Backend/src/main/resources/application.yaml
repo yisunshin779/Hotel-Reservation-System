@@ -51,6 +51,9 @@ app:
   frontend-base-url: ${HOTEL_FRONTEND_BASE_URL}
 
 hotel:
+  demo:
+    accounts-enabled: ${HOTEL_DEMO_ACCOUNTS_ENABLED:false}
+    password: ${HOTEL_DEMO_PASSWORD:}
   mail:
     from: ${HOTEL_MAIL_FROM:${HOTEL_SMTP_USER:}}
     resend-api-key: ${HOTEL_RESEND_API_KEY:}
