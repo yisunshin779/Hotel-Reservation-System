@@ -54,10 +54,9 @@ public class ServerDemoAccountSeed implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        String effectivePassword = (password == null || password.isBlank()) ? "DemoHotel123" : password;
-        if (!effectivePassword.matches("(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{8,}")) {
-            throw new IllegalStateException("Set HOTEL_DEMO_PASSWORD to at least 8 Latin letters/digits, including a letter and a digit.");
-        }
+        String effectivePassword = (password != null && password.matches("(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{8,}"))
+                ? password
+                : "DemoHotel123";
         jdbc.execute("SELECT pg_advisory_xact_lock(hashtext('su-hotel-server-demo-accounts'))");
         seedBranchesAndRoomsIfEmpty();
         Long branch = jdbc.queryForObject("SELECT min(id) FROM hotel.branches WHERE active AND deleted_at IS NULL", Long.class);
@@ -95,10 +94,11 @@ public class ServerDemoAccountSeed implements ApplicationRunner {
             }
             jdbc.update("INSERT INTO hotel.roles(code,name) VALUES(?,?) ON CONFLICT(code) DO NOTHING", demo.role(), demo.role());
             UUID accountId = UUID.randomUUID();
+            String rawPw = demo.strict() ? effectivePassword : "DemoHotel123";
             jdbc.update("""
                     INSERT INTO hotel.account(id,ho_ten,email,so_dien_thoai,mat_khau,auth_provider,vai_tro,trang_thai,token_version,thoi_gian_tao)
                     VALUES(?,?,?,'0912345678',?,'LOCAL',?,'DA_KICH_HOAT',0,now())
-                    """, accountId, demo.name(), demo.email(), passwords.encode(effectivePassword), demo.accountRole());
+                    """, accountId, demo.name(), demo.email(), passwords.encode(rawPw), demo.accountRole());
             Long userId = jdbc.queryForObject("""
                     INSERT INTO hotel.users(email,full_name,phone,password_hash,role_id,branch_id)
                     SELECT ?,?,'0912345678',?,id,? FROM hotel.roles WHERE code=? RETURNING id

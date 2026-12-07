@@ -18,4 +18,4 @@ ENV HOTEL_FLYWAY_ENABLED=true \
     HOTEL_REVIEW_FORBIDDEN_TERMS=spam \
     HOTEL_PAYMENT_MOCK_ENABLED=true
 EXPOSE 8080
-ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar", "--spring.flyway.enabled=true", "--hotel.booking.canonical-enabled=true", "--hotel.payment.mock-methods-enabled=true", "--hotel.demo.accounts-enabled=true", "--hotel.reviews.max-comment-characters=500", "--hotel.reviews.forbidden-terms=spam"]

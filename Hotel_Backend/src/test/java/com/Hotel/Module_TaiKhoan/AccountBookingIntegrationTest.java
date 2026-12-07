@@ -5973,6 +5973,23 @@ class AccountBookingIntegrationTest {
                     "{\"email\":\"" + login[0] + "\",\"matKhau\":\"ServerDemo2026\",\"role\":\"" + login[1] + "\"}"))
                     .andExpect(status().isOk());
         }
+
+        try (var connection = PG.getPostgresDatabase().getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE DATABASE su_hotel_render_empty_test");
+        }
+        var emptyDs = new org.postgresql.ds.PGSimpleDataSource();
+        emptyDs.setURL(PG.getJdbcUrl("postgres", "su_hotel_render_empty_test"));
+        org.flywaydb.core.Flyway.configure().dataSource(emptyDs).schemas("hotel").load().migrate();
+        var emptyJdbc = new org.springframework.jdbc.core.JdbcTemplate(emptyDs);
+        var emptyTx = new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(emptyDs));
+        var emptySeed = new com.Hotel.config.ServerDemoAccountSeed(emptyJdbc, new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(), "");
+        emptyTx.executeWithoutResult(status -> emptySeed.run(null));
+        assertEquals(3L, emptyJdbc.queryForObject("SELECT count(*) FROM hotel.branches", Long.class));
+        assertEquals(9L, emptyJdbc.queryForObject("SELECT count(*) FROM hotel.room_types", Long.class));
+        assertEquals(180L, emptyJdbc.queryForObject("SELECT count(*) FROM hotel.rooms", Long.class));
+        assertEquals(9L, emptyJdbc.queryForObject("SELECT count(*) FROM hotel.services", Long.class));
+        assertEquals(1L, emptyJdbc.queryForObject("SELECT count(*) FROM hotel.promotions WHERE code='WELCOME10'", Long.class));
+        assertEquals(10L, emptyJdbc.queryForObject("SELECT count(*) FROM hotel.account", Long.class));
     }
 
     @Test
