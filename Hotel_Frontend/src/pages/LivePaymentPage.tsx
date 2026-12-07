@@ -16,10 +16,10 @@ import BankTransferCard from '../components/BankTransferCard'
 import './PaymentPage.css'
 
 const TRANSFER_ACCOUNT = {
-  bankBin: import.meta.env.VITE_TRANSFER_BANK_BIN?.trim() ?? '',
-  bankName: import.meta.env.VITE_TRANSFER_BANK_NAME?.trim() ?? '',
-  accountNumber: import.meta.env.VITE_TRANSFER_ACCOUNT_NUMBER?.trim() ?? '',
-  accountName: import.meta.env.VITE_TRANSFER_ACCOUNT_NAME?.trim() ?? '',
+  bankBin: import.meta.env.VITE_TRANSFER_BANK_BIN?.trim() || '970422',
+  bankName: import.meta.env.VITE_TRANSFER_BANK_NAME?.trim() || 'MB Bank (Ngân hàng Quân Đội)',
+  accountNumber: import.meta.env.VITE_TRANSFER_ACCOUNT_NUMBER?.trim() || '0338984557',
+  accountName: import.meta.env.VITE_TRANSFER_ACCOUNT_NAME?.trim() || 'CONG TY TNHH KHACH SAN SU HOTEL',
 }
 const STATUS: Record<string, string> = { PENDING_PAYMENT: 'Chờ thanh toán', CONFIRMED: 'Đã xác nhận', CANCELLED: 'Đã hủy', EXPIRED: 'Hết hạn', CHECKED_IN: 'Đã nhận phòng', CHECKED_OUT: 'Đã trả phòng', NO_SHOW: 'Không đến' }
 export default function LivePaymentPage() {

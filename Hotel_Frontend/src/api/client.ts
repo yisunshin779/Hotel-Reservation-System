@@ -25,7 +25,7 @@ function normalizeApiBaseUrl(raw?: string) {
 // An explicit URL remains available for deployments with a separate API host.
 export const api = axios.create({
   baseURL: normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL),
-  timeout: 15000,
+  timeout: 60000,
 })
 
 api.interceptors.request.use((config) => {

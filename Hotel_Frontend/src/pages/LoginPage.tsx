@@ -21,8 +21,7 @@ const LIVE_DEMOS = [
   { label: 'Quản lý', email: 'manager@example.com' },
   { label: 'Dọn phòng', email: 'housekeeping@example.com' },
 ]
-const SHOW_LOCAL_DEMOS = import.meta.env.VITE_SHOW_DEMO_ACCOUNTS === 'true'
-  && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+const SHOW_DEMO_ACCOUNTS = import.meta.env.VITE_SHOW_DEMO_ACCOUNTS !== 'false'
 const DEMOS = USE_MOCK_AUTH ? MOCK_DEMOS : LIVE_DEMOS
 export default function LoginPage() {
   const { t } = useTranslation()
@@ -131,8 +130,8 @@ export default function LoginPage() {
             <Link to="/register" state={{ role }}>{t('Tạo tài khoản')}</Link>
           </div>
 
-          {(USE_MOCK_AUTH || SHOW_LOCAL_DEMOS) && <div className="demo">
-            <span className="mut">{t(USE_MOCK_AUTH ? 'Dùng tài khoản demo:' : 'Demo local — chọn vai trò để điền tài khoản:')}</span>
+          {(USE_MOCK_AUTH || SHOW_DEMO_ACCOUNTS) && <div className="demo">
+            <span className="mut">{t(USE_MOCK_AUTH ? 'Dùng tài khoản demo:' : 'Điền nhanh tài khoản demo (bấm chọn vai trò):')}</span>
             <div>
               {DEMOS.map((d) => (
                 <button

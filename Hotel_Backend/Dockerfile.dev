@@ -9,5 +9,13 @@ RUN ./mvnw clean package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
+ENV HOTEL_FLYWAY_ENABLED=true \
+    HOTEL_CANONICAL_BOOKING_ENABLED=true \
+    HOTEL_SCHEMA_MODE=operational \
+    HOTEL_DEMO_ACCOUNTS_ENABLED=true \
+    HOTEL_DEMO_PASSWORD=DemoHotel123 \
+    HOTEL_REVIEW_MAX_CHARACTERS=500 \
+    HOTEL_REVIEW_FORBIDDEN_TERMS=spam \
+    HOTEL_PAYMENT_MOCK_ENABLED=true
 EXPOSE 8080
 ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]

@@ -22,13 +22,18 @@ import org.springframework.transaction.annotation.Transactional;
 public class ServerDemoAccountSeed implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(ServerDemoAccountSeed.class);
     private static final List<DemoAccount> ACCOUNTS = List.of(
-            new DemoAccount("demo-khach@suhotel.test", "Khách demo", "GUEST"),
-            new DemoAccount("demo-letan@suhotel.test", "Lễ tân demo", "RECEPTIONIST"),
-            new DemoAccount("demo-quanly@suhotel.test", "Quản lý demo", "MANAGER"),
-            new DemoAccount("demo-donphong@suhotel.test", "Dọn phòng demo", "HOUSEKEEPING"),
-            new DemoAccount("demo-admin@suhotel.test", "Admin demo", "ADMIN"));
+            new DemoAccount("demo-khach@suhotel.test", "Khách demo", "GUEST", true),
+            new DemoAccount("demo-letan@suhotel.test", "Lễ tân demo", "RECEPTIONIST", true),
+            new DemoAccount("demo-quanly@suhotel.test", "Quản lý demo", "MANAGER", true),
+            new DemoAccount("demo-donphong@suhotel.test", "Dọn phòng demo", "HOUSEKEEPING", true),
+            new DemoAccount("demo-admin@suhotel.test", "Admin demo", "ADMIN", true),
+            new DemoAccount("khach@example.com", "Khách hàng Demo", "GUEST", false),
+            new DemoAccount("letan@example.com", "Lễ tân Demo", "RECEPTIONIST", false),
+            new DemoAccount("manager@example.com", "Quản lý Demo", "MANAGER", false),
+            new DemoAccount("housekeeping@example.com", "Dọn phòng Demo", "HOUSEKEEPING", false),
+            new DemoAccount("admin@example.com", "Admin Demo", "ADMIN", false));
 
-    private record DemoAccount(String email, String name, String role) {
+    private record DemoAccount(String email, String name, String role, boolean strict) {
         boolean needsBranch() { return !"GUEST".equals(role) && !"ADMIN".equals(role); }
         String accountRole() { return "ADMIN".equals(role) ? "ROLE_ADMIN" : "ROLE_USER"; }
     }
@@ -49,8 +54,9 @@ public class ServerDemoAccountSeed implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (password == null || !password.matches("(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{12,}")) {
-            throw new IllegalStateException("Set HOTEL_DEMO_PASSWORD to at least 12 Latin letters/digits, including a letter and a digit.");
+        String effectivePassword = (password == null || password.isBlank()) ? "DemoHotel123" : password;
+        if (!effectivePassword.matches("(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{8,}")) {
+            throw new IllegalStateException("Set HOTEL_DEMO_PASSWORD to at least 8 Latin letters/digits, including a letter and a digit.");
         }
         jdbc.execute("SELECT pg_advisory_xact_lock(hashtext('su-hotel-server-demo-accounts'))");
         seedBranchesAndRoomsIfEmpty();
@@ -75,21 +81,24 @@ public class ServerDemoAccountSeed implements ApplicationRunner {
                         || !demo.accountRole().equals(existing.accountRole())
                         || !"DA_KICH_HOAT".equals(existing.status()) || !existing.usable()
                         || (demo.needsBranch() && existing.branchId() == null)) {
-                    throw new IllegalStateException("Existing demo identity requires review: " + demo.email());
+                    if (demo.strict()) throw new IllegalStateException("Existing demo identity requires review: " + demo.email());
+                    log.warn("Skipping non-strict demo identity because email already exists with custom state: {}", demo.email());
                 }
                 continue;
             }
             Boolean businessIdentityExists = jdbc.queryForObject(
                     "SELECT EXISTS(SELECT 1 FROM hotel.users WHERE lower(email)=?)", Boolean.class, demo.email());
             if (Boolean.TRUE.equals(businessIdentityExists)) {
-                throw new IllegalStateException("Existing hotel identity requires review: " + demo.email());
+                if (demo.strict()) throw new IllegalStateException("Existing hotel identity requires review: " + demo.email());
+                log.warn("Skipping non-strict demo identity because hotel.users email already exists: {}", demo.email());
+                continue;
             }
             jdbc.update("INSERT INTO hotel.roles(code,name) VALUES(?,?) ON CONFLICT(code) DO NOTHING", demo.role(), demo.role());
             UUID accountId = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO hotel.account(id,ho_ten,email,so_dien_thoai,mat_khau,auth_provider,vai_tro,trang_thai,token_version,thoi_gian_tao)
                     VALUES(?,?,?,'0912345678',?,'LOCAL',?,'DA_KICH_HOAT',0,now())
-                    """, accountId, demo.name(), demo.email(), passwords.encode(password), demo.accountRole());
+                    """, accountId, demo.name(), demo.email(), passwords.encode(effectivePassword), demo.accountRole());
             Long userId = jdbc.queryForObject("""
                     INSERT INTO hotel.users(email,full_name,phone,password_hash,role_id,branch_id)
                     SELECT ?,?,'0912345678',?,id,? FROM hotel.roles WHERE code=? RETURNING id
@@ -118,11 +127,17 @@ public class ServerDemoAccountSeed implements ApplicationRunner {
         };
         Object[][] typeSpecs = {
                 {"Standard", 2, new java.math.BigDecimal("850000"), new java.math.BigDecimal("25"), "Giường đôi Queen", "Hướng phố / Nội khu",
-                        "Phòng gọn gàng, ấm áp, đầy đủ tiện nghi cho chuyến đi ngắn hoặc công tác.", "Wifi tốc độ cao, Điều hòa, Smart TV, Ấm đun siêu tốc, Bàn làm việc"},
+                        "Phòng gọn gàng, ấm áp, đầy đủ tiện nghi cho chuyến đi ngắn hoặc công tác.", "Wifi tốc độ cao, Điều hòa, Smart TV, Ấm đun siêu tốc, Bàn làm việc",
+                        "https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1200&q=85",
+                        "https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1200&q=85"},
                 {"Deluxe", 3, new java.math.BigDecimal("1350000"), new java.math.BigDecimal("32"), "Giường đôi King", "Hướng thành phố / Biển",
-                        "Không gian rộng rãi, tầm nhìn thoáng đẹp, phù hợp cặp đôi và gia đình nhỏ.", "Wifi tốc độ cao, Điều hòa, Bồn tắm nằm, Minibar, Ban công thoáng"},
+                        "Không gian rộng rãi, tầm nhìn thoáng đẹp, phù hợp cặp đôi và gia đình nhỏ.", "Wifi tốc độ cao, Điều hòa, Bồn tắm nằm, Minibar, Ban công thoáng",
+                        "https://images.unsplash.com/photo-1616594039964-ae9021a400a0?auto=format&fit=crop&w=1200&q=85",
+                        "https://images.unsplash.com/photo-1566665797739-1674de7a421a?auto=format&fit=crop&w=1200&q=85"},
                 {"Suite", 4, new java.math.BigDecimal("2800000"), new java.math.BigDecimal("60"), "Giường Super King & Sofa", "Toàn cảnh Panorama",
-                        "Hạng phòng cao cấp nhất với phòng khách riêng biệt và tầm nhìn toàn cảnh.", "Phòng khách riêng, Bồn tắm sang trọng, Máy pha cà phê Espresso, Lounge ưu tiên, Wifi tốc độ cao"}
+                        "Hạng phòng cao cấp nhất với phòng khách riêng biệt và tầm nhìn toàn cảnh.", "Phòng khách riêng, Bồn tắm sang trọng, Máy pha cà phê Espresso, Lounge ưu tiên, Wifi tốc độ cao",
+                        "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=1200&q=85",
+                        "https://images.unsplash.com/photo-1578683010236-d716f9a3f461?auto=format&fit=crop&w=1200&q=85"}
         };
         for (String[] bSpec : branchSpecs) {
             Long bid = jdbc.queryForObject(
@@ -132,8 +147,8 @@ public class ServerDemoAccountSeed implements ApplicationRunner {
             for (int type = 0; type < typeSpecs.length; type++) {
                 Object[] ts = typeSpecs[type];
                 tids[type] = jdbc.queryForObject(
-                        "INSERT INTO hotel.room_types(branch_id,name,capacity,base_price,area_m2,bed_type,view_description,description,amenities) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",
-                        Long.class, bid, ts[0], ts[1], ts[2], ts[3], ts[4], ts[5], ts[6], ts[7]);
+                        "INSERT INTO hotel.room_types(branch_id,name,capacity,base_price,area_m2,bed_type,view_description,description,amenities,images) VALUES(?,?,?,?,?,?,?,?,?,ARRAY[?,?]) RETURNING id",
+                        Long.class, bid, ts[0], ts[1], ts[2], ts[3], ts[4], ts[5], ts[6], ts[7], ts[8], ts[9]);
             }
             for (int floor = 1; floor <= 5; floor++) {
                 for (int n = 1; n <= 12; n++) {
