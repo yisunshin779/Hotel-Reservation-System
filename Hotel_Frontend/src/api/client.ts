@@ -13,10 +13,18 @@ export class ApiError extends Error {
   }
 }
 
+function normalizeApiBaseUrl(raw?: string) {
+  const trimmed = raw?.trim().replace(/\/+$/, '') || ''
+  if (!trimmed) return '/api'
+  if (trimmed === '/api' || trimmed.endsWith('/api')) return trimmed
+  if (/^https?:\/\//i.test(trimmed)) return trimmed + '/api'
+  return trimmed
+}
+
 // Same-origin /api requests use Vite's proxy during local development.
 // An explicit URL remains available for deployments with a separate API host.
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL?.trim() || '/api',
+  baseURL: normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL),
   timeout: 15000,
 })
 

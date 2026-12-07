@@ -70,8 +70,16 @@ public class SecurityConfig {
     }
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        // Cấp phép cho địa chỉ Frontend Vite/React của bạn Frontend
-        configuration.setAllowedOrigins(Arrays.asList(frontendBaseUrl));
+        var patterns = new java.util.ArrayList<String>();
+        if (frontendBaseUrl != null) {
+            for (String origin : frontendBaseUrl.split(",")) {
+                String clean = origin.trim().replaceAll("/+$", "");
+                if (!clean.isEmpty()) patterns.add(clean);
+            }
+        }
+        patterns.add("https://hrs-frontend-blue.vercel.app");
+        patterns.add("https://*.vercel.app");
+        configuration.setAllowedOriginPatterns(patterns);
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "Idempotency-Key"));
         configuration.setAllowCredentials(true);
