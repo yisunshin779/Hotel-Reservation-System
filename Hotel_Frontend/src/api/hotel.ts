@@ -63,7 +63,7 @@ export const AuthApi = {
     return { token: auth.token, user: mapBackendUser(profile.data.data) }
   },
 
-  async register(b: { fullName: string; email: string; phone: string; password: string; role?: Role; branchId?: number; reason?: string }): Promise<{ token?: string; user?: User; requiresVerification?: boolean; message?: string }> {
+  async register(b: { fullName: string; email: string; phone: string; password: string; role?: Role; branchId?: number; reason?: string }): Promise<{ token?: string; user?: User; message?: string }> {
     if (USE_MOCK_AUTH) {
       if (b.role && b.role !== 'guest') throw new Error('Đăng ký vai trò nội bộ cần backend thật để Admin xét duyệt.')
       await wait(500)
@@ -81,7 +81,7 @@ export const AuthApi = {
       nhapLaiMatKhau: b.password,
       role: backendRole(b.role ?? 'guest'), branchId: b.branchId, reason: b.reason,
     })
-    return { requiresVerification: true, message: response.data.message }
+    return { message: response.data.message }
   },
 
   async forgot(email: string): Promise<{ demoCode?: string; message?: string }> {
@@ -709,7 +709,7 @@ export const ReviewApi = {
   },
 }
 
-export type RoleRequest = { accountId: string; fullName: string; email: string; phone: string; requestedRole: string; branchId: number | null; branchName: string | null; reason: string; status: string; emailVerified: boolean; createdAt: string; reviewNote: string | null }
+export type RoleRequest = { accountId: string; fullName: string; email: string; phone: string; requestedRole: string; branchId: number | null; branchName: string | null; reason: string; status: string; accountStatus: string; createdAt: string; reviewNote: string | null }
 export const RoleRequestsApi = {
   async branches(): Promise<{ id: number; name: string; city: string }[]> { return (await api.get("/v1/auth/registration-options")).data.data },
   async list(): Promise<RoleRequest[]> { return (await api.get("/v1/admin/role-requests")).data.data },

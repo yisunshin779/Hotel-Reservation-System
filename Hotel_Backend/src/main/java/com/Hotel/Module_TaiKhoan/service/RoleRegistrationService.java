@@ -23,7 +23,7 @@ public class RoleRegistrationService {
     }
     public record Branch(long id, String name, String city) {}
     public record Request(UUID accountId, String fullName, String email, String phone, String requestedRole,
-                          Long branchId, String branchName, String reason, String status, boolean emailVerified,
+                          Long branchId, String branchName, String reason, String status, String accountStatus,
                           String createdAt, String reviewNote) {}
     public List<Branch> branches() {
         return jdbc.query("SELECT id,name,city FROM hotel.branches WHERE active AND deleted_at IS NULL ORDER BY id",
@@ -52,7 +52,7 @@ public class RoleRegistrationService {
             throw new AccountAccessDeniedException("REGISTRATION_REJECTED",
                 "Yêu cầu cấp quyền đã bị từ chối. "+rows.get(0)[1]);
         throw new AccountAccessDeniedException("REGISTRATION_PENDING",
-            "Email đã xác thực. Yêu cầu đăng ký vai trò đang chờ Admin phê duyệt.");
+            "Yêu cầu đăng ký vai trò đang chờ Admin phê duyệt.");
     }
     public void checkLoginRole(Account account, String selectedRole) {
         requireApproved(account);
@@ -84,7 +84,7 @@ public class RoleRegistrationService {
             """,(r,n)->new Request(r.getObject("account_id",UUID.class),r.getString("ho_ten"),r.getString("email"),
                 r.getString("so_dien_thoai"),r.getString("requested_role"),r.getObject("branch_id",Long.class),
                 r.getString("branch_name"),r.getString("reason"),r.getString("status"),
-                "DA_KICH_HOAT".equals(r.getString("trang_thai")),r.getString("created_at"),r.getString("review_note")));
+                r.getString("trang_thai"),r.getString("created_at"),r.getString("review_note")));
     }
     @Transactional
     public void review(UUID id, boolean approve, String note, JwtTokenProvider.Session actor) {
@@ -99,8 +99,8 @@ public class RoleRegistrationService {
         if (!"ROLE_APPLICANT".equals(target.getVaiTro()))
             throw new AccountConflictException("REQUEST_ACCOUNT_CHANGED","Vai trò tài khoản đã thay đổi; cần kiểm tra lại.");
         if (approve) {
-            if (!"DA_KICH_HOAT".equals(target.getTrangThai()))
-                throw new IllegalArgumentException("Chỉ duyệt tài khoản đã xác thực email và không bị khóa.");
+            if (!"DA_KICH_HOAT".equals(target.getTrangThai()) && !"CHO_XAC_THUC".equals(target.getTrangThai()))
+                throw new IllegalArgumentException("Không thể duyệt tài khoản đã bị khóa.");
             String role=(String)rows.get(0)[0]; Long branch=(Long)rows.get(0)[1];
             if (branch!=null && jdbc.query("SELECT id FROM hotel.branches WHERE id=? AND active AND deleted_at IS NULL FOR SHARE",
                     (r,n)->r.getLong(1),branch).isEmpty())
@@ -110,12 +110,14 @@ public class RoleRegistrationService {
                 throw new AccountConflictException("HOTEL_IDENTITY_EXISTS","Email đã có hồ sơ nghiệp vụ; cần liên kết thủ công sau khi kiểm tra.");
             jdbc.update("INSERT INTO hotel.roles(code,name) VALUES(?,?) ON CONFLICT(code) DO NOTHING",role,role);
             Long user=jdbc.queryForObject("""
-                INSERT INTO hotel.users(email,full_name,phone,password_hash,role_id,branch_id,email_verified_at)
-                SELECT ?,?,?,?,id,?,now() FROM hotel.roles WHERE code=? RETURNING id
+                INSERT INTO hotel.users(email,full_name,phone,password_hash,role_id,branch_id)
+                SELECT ?,?,?,?,id,? FROM hotel.roles WHERE code=? RETURNING id
                 """,Long.class,target.getEmail(),target.getHoTen(),target.getSoDienThoai(),ReportIdentityService.JWT_ONLY,branch,role);
             jdbc.update("INSERT INTO hotel.account_user_links(account_id,user_id) VALUES(?,?)",id,user);
+            target.setTrangThai("DA_KICH_HOAT");
             target.setVaiTro("ADMIN".equals(role)?"ROLE_ADMIN":"ROLE_USER");
             target.revokeTokens(); accounts.saveAndFlush(target);
+            jdbc.update("DELETE FROM hotel.verification_token WHERE account_id=? AND loai_token='VERIFY_EMAIL'", id);
         } else if (note==null || note.isBlank()) {
             throw new IllegalArgumentException("Vui lòng nhập lý do từ chối.");
         }

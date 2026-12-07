@@ -85,7 +85,7 @@ Bộ local Windows đã thiết lập trên máy hiện tại: [hướng dẫn b
 - Frontend: build và lint các file thay đổi đạt; 14 kiểm thử API errors/QR đạt.
 - Bản đóng gói trước khi đồng bộ lại migration đã chạy trên PostgreSQL local và giữ dữ liệu cũ. Việc chuyển database local theo lịch sử tích hợp cũ sang lịch sử nhóm của bản hiện tại chưa hoàn tất.
 - Trình duyệt dùng API thật: đăng nhập 5 vai trò; lọc chi nhánh; báo giá/ưu đãi/đặt cọc; tạo đơn; đọc chi tiết/lịch sử; hủy giữ phòng; kiểm tra giao diện mobile. Giả lập mất phản hồi sau khi server tạo đơn: gửi lại đúng key/quote, chỉ phát sinh 1 đơn.
-- Đăng ký → email vào hộp thư local → xác thực → đăng nhập và tạo hồ sơ khách đã kiểm tra thực tế.
+- Đăng ký khách → tài khoản và hồ sơ đặt phòng dùng ngay, không cần xác thực email. Nhân viên chờ Admin duyệt. Quên mật khẩu vẫn dùng liên kết qua email.
 - Compose đã kiểm tra cấu hình YAML; chưa chạy toàn bộ container trên máy hiện tại vì máy chưa có Docker. Cần xác nhận lượt khởi động Docker đầu tiên trên máy thành viên dùng Docker Desktop.
 
 Các màn hình vận hành mở rộng đã nối: danh sách đơn và thu/hoàn tiền tại quầy; đặt walk-in; hộp thư hỗ trợ; danh mục phòng/hạng phòng; bảo trì và báo sự cố; giá/khuyến mãi; chi nhánh; dịch vụ và hóa đơn. Menu được giới hạn theo đúng quyền backend. Khách xem phòng/đánh giá thật, đổi hoặc hủy có báo phí, gửi hỗ trợ, đánh giá đủ tiêu chí và tải hóa đơn trong chi tiết đơn.

@@ -51,6 +51,9 @@ app:
   frontend-base-url: ${HOTEL_FRONTEND_BASE_URL}
 
 hotel:
+  mail:
+    from: ${HOTEL_MAIL_FROM:${HOTEL_SMTP_USER:}}
+    resend-api-key: ${HOTEL_RESEND_API_KEY:}
   schema:
     # operational: start-up requires every Payment and Checkout table (and V12). report-only is set by the
     # report-demo profile for a reports-only database; see SchemaCompatibilityCheck.

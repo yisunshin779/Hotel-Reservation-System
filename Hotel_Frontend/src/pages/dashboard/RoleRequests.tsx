@@ -18,7 +18,7 @@ export default function RoleRequests() {
   const shown = showHistory ? requests.data ?? [] : pending
   return <section aria-label="Yêu cầu đăng ký vai trò">
     <h2>Yêu cầu đăng ký vai trò {pending.length > 0 && <span>({pending.length})</span>}</h2>
-    <p className="mut">Kiểm tra thông tin công tác và chi nhánh trước khi duyệt. Tài khoản phải xác thực email để được cấp quyền.</p>
+    <p className="mut">Kiểm tra thông tin công tác và chi nhánh trước khi duyệt cấp quyền.</p>
     <button type="button" className="btn" onClick={() => setShowHistory(!showHistory)}>
       {showHistory ? 'Chỉ hiện yêu cầu chờ duyệt' : 'Xem cả lịch sử duyệt'}
     </button>
@@ -30,7 +30,7 @@ export default function RoleRequests() {
     <div className="role-request-list">{shown.map(r => <article key={r.accountId}>
       <b>{r.fullName} — {roleLabel(r.requestedRole)}</b>
       <p>{r.email} · {r.phone}</p>
-      <p>Chi nhánh: {r.branchName ?? 'Toàn hệ thống'} · {r.emailVerified ? 'Đã xác thực email' : 'Chưa xác thực email'}</p>
+      <p>Chi nhánh: {r.branchName ?? 'Toàn hệ thống'}{r.accountStatus === 'BI_KHOA' ? ' · Tài khoản bị khóa' : ''}</p>
       <p>Thông tin công tác: {r.reason}</p>
       <p>Trạng thái: {r.status === 'PENDING' ? 'Chờ duyệt' : r.status === 'APPROVED' ? 'Đã duyệt' : 'Đã từ chối'}</p>
       {r.reviewNote && <p>Ghi chú xử lý: {r.reviewNote}</p>}
@@ -41,7 +41,7 @@ export default function RoleRequests() {
             aria-label={'Ghi chú cho ' + r.email} />
         </label>
         <div className="actions">
-          <button className="btn primary" disabled={review.isPending || !r.emailVerified}
+          <button className="btn primary" disabled={review.isPending || r.accountStatus === 'BI_KHOA'}
             onClick={() => { if (confirm('Cấp quyền ' + roleLabel(r.requestedRole) + ' cho ' + r.email + '?')) review.mutate({ id: r.accountId, approve: true }) }}>Duyệt cấp quyền</button>
           <button className="btn" disabled={review.isPending || !notes[r.accountId]?.trim()}
             onClick={() => { if (confirm('Từ chối yêu cầu của ' + r.email + '?')) review.mutate({ id: r.accountId, approve: false }) }}>Từ chối</button>

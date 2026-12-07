@@ -86,7 +86,7 @@ class NotificationDispatcherTest {
     }
 
     private NotificationDispatcher dispatcher(Clock appClock, int maxAttempts, int batchSize) {
-        return new NotificationDispatcher(jdbc, new EmailService(mail), new SchemaCapabilities(jdbc), appClock,
+        return new NotificationDispatcher(jdbc, new EmailService(mail, new com.fasterxml.jackson.databind.ObjectMapper()), new SchemaCapabilities(jdbc), appClock,
                 LEASE_SECONDS, maxAttempts, 48, batchSize, 1000, 1000, 1000);
     }
 
@@ -285,10 +285,10 @@ class NotificationDispatcherTest {
     @Test
     void leaseMustOutlastTheSmtpTimeouts() {
         var error = assertThrows(IllegalArgumentException.class, () -> new NotificationDispatcher(jdbc,
-                new EmailService(mail), new SchemaCapabilities(jdbc), Clock.systemUTC(), 30, 5, 48, 20, 10_000, 10_000, 10_000));
+                new EmailService(mail, new com.fasterxml.jackson.databind.ObjectMapper()), new SchemaCapabilities(jdbc), Clock.systemUTC(), 30, 5, 48, 20, 10_000, 10_000, 10_000));
         assertTrue(error.getMessage().contains("lease-seconds"));
         assertThrows(IllegalArgumentException.class, () -> new NotificationDispatcher(jdbc,
-                new EmailService(mail), new SchemaCapabilities(jdbc), Clock.systemUTC(), 300, 5, 48, 20, 0, 10_000, 10_000));
+                new EmailService(mail, new com.fasterxml.jackson.databind.ObjectMapper()), new SchemaCapabilities(jdbc), Clock.systemUTC(), 300, 5, 48, 20, 0, 10_000, 10_000));
         assertDoesNotThrow(() -> dispatcher(5, 20));
     }
 

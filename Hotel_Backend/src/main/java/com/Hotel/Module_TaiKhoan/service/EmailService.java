@@ -1,6 +1,16 @@
 package com.Hotel.Module_TaiKhoan.service;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
@@ -8,22 +18,29 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Builds and sends e-mails. Called only by the notification dispatcher, outside business
- * transactions; business flows queue requests in an outbox instead of calling SMTP directly.
+ * transactions; business flows queue requests in an outbox instead of sending directly.
  */
 @Service
 public class EmailService {
 
     private final JavaMailSender mailSender;
+    private final ObjectMapper json;
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
-    @Value("${spring.mail.username:}")
+    @Value("${hotel.mail.from:}")
     private String fromEmail;
+    @Value("${hotel.mail.resend-api-key:}")
+    private String resendApiKey;
+    @Value("${hotel.mail.resend-url:https://api.resend.com/emails}")
+    private String resendUrl;
     @Value("${app.public-base-url}")
     private String publicBaseUrl;
     @Value("${app.frontend-base-url}")
     private String frontendBaseUrl;
 
-    public EmailService(JavaMailSender mailSender) {
+    public EmailService(JavaMailSender mailSender, ObjectMapper json) {
         this.mailSender = mailSender;
+        this.json = json;
     }
 
     public void sendVerificationEmail(String toEmail, String token) {
@@ -61,6 +78,10 @@ public class EmailService {
     }
 
     public void send(String toEmail, String subject, String text) {
+        if (resendApiKey != null && !resendApiKey.isBlank()) {
+            sendViaResend(toEmail, subject, text);
+            return;
+        }
         SimpleMailMessage email = new SimpleMailMessage();
         if (fromEmail != null && !fromEmail.isBlank()) {
             email.setFrom(fromEmail);
@@ -69,5 +90,30 @@ public class EmailService {
         email.setSubject(subject);
         email.setText(text);
         mailSender.send(email);
+    }
+
+    private void sendViaResend(String toEmail, String subject, String text) {
+        if (fromEmail == null || fromEmail.isBlank()) {
+            throw new MailSendException("HOTEL_MAIL_FROM is required for Resend delivery");
+        }
+        try {
+            String body = json.writeValueAsString(Map.of(
+                    "from", fromEmail, "to", List.of(toEmail), "subject", subject, "text", text));
+            HttpRequest request = HttpRequest.newBuilder(URI.create(resendUrl))
+                    .header("Authorization", "Bearer " + resendApiKey)
+                    .header("Content-Type", "application/json")
+                    .timeout(Duration.ofSeconds(20))
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new MailSendException("Resend rejected email with HTTP " + response.statusCode());
+            }
+        } catch (java.io.IOException e) {
+            throw new MailSendException("Resend email delivery failed", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new MailSendException("Resend email delivery interrupted", e);
+        }
     }
 }

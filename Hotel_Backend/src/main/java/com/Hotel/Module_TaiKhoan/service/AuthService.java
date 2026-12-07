@@ -99,27 +99,13 @@ public class AuthService {
 
         // 5. Cài đặt các giá trị hệ thống cho tài khoản mới
         newAccount.setVaiTro("GUEST".equals(request.getRole()) ? "ROLE_USER" : "ROLE_APPLICANT");
-        newAccount.setTrangThai("CHO_XAC_THUC");
+        newAccount.setTrangThai("DA_KICH_HOAT");
         newAccount.setAuthProvider("LOCAL");
 
         // 6. Ghi xuống Cơ sở dữ liệu
         accountRepository.saveAndFlush(newAccount);
         roles.create(newAccount, request);
-
-        // 7. Sinh mã xác thực ngẫu nhiên (dùng cấu trúc UUID)
-        String token = java.util.UUID.randomUUID().toString();
-
-        VerificationToken verificationToken = new VerificationToken();
-        verificationToken.setToken(token);
-        verificationToken.setAccount(newAccount);
-        verificationToken.setLoaiToken("VERIFY_EMAIL");
-        verificationToken.setNgayHetHan(now().plus(VERIFY_TOKEN_TTL)); // Có hiệu lực trong 24 giờ
-
-        // Flush so the JDBC outbox row can reference the new account and token.
-        verificationTokenRepository.saveAndFlush(verificationToken);
-
-        // 8. Xếp email vào outbox trong cùng giao dịch; worker gửi sau khi commit.
-        outbox.enqueue(newAccount.getId(), AccountEmailOutbox.Purpose.VERIFY_EMAIL, verificationToken.getId());
+        customers.provision(newAccount, false);
     }
 
     /** OC-01.03: issue a new 24-hour link without activating the account. */
@@ -245,10 +231,7 @@ public class AuthService {
         Account account = accountRepository.lockByEmail(request.getEmail())
             .orElseThrow(() -> new IllegalArgumentException("Thông tin đăng nhập không đúng"));
 
-        // 2. Kiểm tra trạng thái xác thực và khóa vĩnh viễn từ Admin
-        if ("CHO_XAC_THUC".equals(account.getTrangThai())) {
-            throw new IllegalStateException("Tài khoản chưa được xác thực. Vui lòng kiểm tra email.");
-        }
+        // 2. Kiểm tra khóa vĩnh viễn từ Admin
         if ("BI_KHOA".equals(account.getTrangThai())) {
             throw new IllegalStateException("Tài khoản đã bị quản trị viên khóa.");
         }
@@ -299,6 +282,15 @@ public class AuthService {
             account.setSoLanDangNhapSai(0);
             account.setThoiGianKhoa(null);
             accountRepository.save(account);
+        }
+
+        // Accounts created before registration stopped requiring email verification may still be pending.
+        // Only a successful password check can activate them; staff still need Admin approval.
+        if ("CHO_XAC_THUC".equals(account.getTrangThai())) {
+            account.setTrangThai("DA_KICH_HOAT");
+            accountRepository.saveAndFlush(account);
+            verificationTokenRepository.deleteByAccountAndPurpose(account.getId(), "VERIFY_EMAIL");
+            customers.provision(account, false);
         }
 
         roles.checkLoginRole(account, request.getRole());

@@ -90,7 +90,7 @@ export default function ForgotPasswordPage() {
               <label>Mã xác nhận<input required inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} /></label>
             </>
           ) : (
-            <p className="mut">Liên kết đặt lại mật khẩu có hiệu lực trong 15 phút.</p>
+            <p className="mut">Liên kết đặt lại mật khẩu có hiệu lực trong 30 phút.</p>
           )}
           <label>
             Mật khẩu mới

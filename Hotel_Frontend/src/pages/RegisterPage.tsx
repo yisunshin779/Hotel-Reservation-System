@@ -49,11 +49,11 @@ export default function RegisterPage() {
         fullName: f.fullName, email: f.email, phone: f.phone, password: f.password,
         role: role || undefined, branchId: needsBranch ? Number(branchId) : undefined, reason: internal ? reason : undefined,
       })
-      if (result.requiresVerification) {
-        setNotice(result.message ?? 'Kiểm tra email để xác thực tài khoản trước khi đăng nhập.')
-      } else if (result.token && result.user) {
+      if (result.token && result.user) {
         login(result.token, result.user)
         navigate('/search', { replace: true })
+      } else {
+        setNotice(result.message ?? 'Đăng ký thành công. Bạn có thể đăng nhập.')
       }
     } catch (err) {
       setError((err as Error).message)
@@ -70,7 +70,7 @@ export default function RegisterPage() {
     >
       {notice ? (
         <div className="auth-form">
-          <h1>Kiểm tra email</h1>
+          <h1>{internal ? 'Đã gửi yêu cầu' : 'Đăng ký thành công'}</h1>
           <p className="ok-msg">{notice}</p>
           <Link to="/login" className="btn primary">Đến trang đăng nhập</Link>
         </div>
@@ -79,7 +79,7 @@ export default function RegisterPage() {
         <h1>Đăng ký</h1>
 
         <RoleChoice value={role} onChange={value => { setRole(value); setError('') }} disabled={loading} />
-        {internal && <p className="auth-role-note">Xác thực email rồi chờ Admin xét duyệt thông tin công tác. Bạn chỉ được đăng nhập sau khi được cấp quyền.</p>}
+        {internal && <p className="auth-role-note">Admin sẽ xét duyệt thông tin công tác. Bạn chỉ được đăng nhập sau khi được cấp quyền.</p>}
         <fieldset disabled={!role || loading} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: 'grid', gap: 14 }}>
         <label>
           Họ và tên

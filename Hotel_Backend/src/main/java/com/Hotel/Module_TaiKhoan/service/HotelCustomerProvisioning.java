@@ -9,7 +9,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * Creates the booking profile (hotel.users GUEST + customers + link) for a verified guest account.
+ * Creates the booking profile (hotel.users GUEST + customers + link) for a guest account.
  * An e-mail that already belongs to hotel.users is never linked automatically: the account is
  * recorded in hotel.account_link_reviews for an explicit, verified link.
  */
@@ -44,6 +44,10 @@ public class HotelCustomerProvisioning {
 
     // Called from the transaction that verifies or creates the local account.
     public Result provision(Account account) {
+        return provision(account, true);
+    }
+
+    public Result provision(Account account, boolean emailVerified) {
         if ("ROLE_APPLICANT".equals(account.getVaiTro())) return Result.APPROVAL_PENDING;
         if (!enabled || !"ROLE_USER".equals(account.getVaiTro())) {
             return Result.NOT_REQUIRED;
@@ -57,7 +61,7 @@ public class HotelCustomerProvisioning {
         int created = jdbc.update("""
                 WITH new_user AS (
                     INSERT INTO hotel.users(email, full_name, phone, password_hash, role_id, email_verified_at)
-                    SELECT ?, ?, ?, ?, r.id, now()
+                    SELECT ?, ?, ?, ?, r.id, CASE WHEN ? THEN now() ELSE NULL END
                     FROM hotel.roles r
                     WHERE r.code = 'GUEST'
                         AND NOT EXISTS (SELECT 1 FROM hotel.users u WHERE lower(u.email) = ?)
@@ -70,7 +74,7 @@ public class HotelCustomerProvisioning {
                 INSERT INTO hotel.account_user_links(account_id, user_id)
                 SELECT ?, id FROM new_user
                 """, email, account.getHoTen(), account.getSoDienThoai(), ReportIdentityService.JWT_ONLY,
-                email, account.getId());
+                emailVerified, email, account.getId());
         if (created > 0) {
             return Result.CREATED;
         }

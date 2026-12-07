@@ -2019,8 +2019,15 @@ class AccountBookingIntegrationTest {
     }
 
     @Test
-    void registersVerifiesAndLogsInThroughHttp() throws Exception {
+    void registersAndLogsInWithoutEmailVerification() throws Exception {
         registerAndVerify("registered@example.test");
+        Account registered = accounts.findByEmail("registered@example.test").orElseThrow();
+        assertEquals("DA_KICH_HOAT", registered.getTrangThai());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotel.verification_token WHERE account_id=?", Integer.class, registered.getId()));
+        assertNull(jdbc.queryForObject("""
+                SELECT u.email_verified_at FROM hotel.account_user_links l
+                JOIN hotel.users u ON u.id=l.user_id WHERE l.account_id=?
+                """, java.sql.Timestamp.class, registered.getId()));
 
         mvc.perform(post("/api/v1/auth/login").contentType("application/json").content("""
                 {"email":"registered@example.test","matKhau":"WrongOnly123"}
@@ -2029,20 +2036,27 @@ class AccountBookingIntegrationTest {
         assertNotNull(loginBearer("registered@example.test"));
     }
 
+    @Test
+    void legacyPendingGuestCanLogInWithPasswordWithoutOpeningVerificationLink() throws Exception {
+        Account pending = registered("legacy-pending-login@example.test");
+        assertEquals("CHO_XAC_THUC", pending.getTrangThai());
+        mvc.perform(roleLogin("legacy-pending-login@example.test", "GUEST")).andExpect(status().isOk());
+        assertEquals("DA_KICH_HOAT", accounts.findById(pending.getId()).orElseThrow().getTrangThai());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotel.verification_token WHERE account_id=?", Integer.class, pending.getId()));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotel.account_email_outbox WHERE account_id=?", Integer.class, pending.getId()));
+    }
+
     private String registerAndVerify(String email) throws Exception {
         mvc.perform(post("/api/v1/auth/register").contentType("application/json").content("""
                 {"hoTen":"New Guest","email":"%s","soDienThoai":"0901234567",
                  "matKhau":"SampleOnly123","nhapLaiMatKhau":"SampleOnly123"}
                 """.formatted(email))).andExpect(status().isCreated());
-        // The verification e-mail is queued; nothing is sent inside the registration transaction.
-        assertEquals(1, jdbc.queryForObject("""
-                SELECT count(*) FROM hotel.account_email_outbox o JOIN hotel.account a ON a.id=o.account_id
-                WHERE a.email=? AND o.purpose='VERIFY_EMAIL' AND o.status='PENDING'
-                """, Integer.class, email));
-        dispatcher.dispatchOnce();
-        String token = mailTo(email, "auth/verify").split("token=")[1].trim();
-        var verified = mvc.perform(get("/api/v1/auth/verify").param("token", token)).andExpect(status().isOk()).andReturn();
-        return json.readTree(verified.getResponse().getContentAsString()).path("bookingProfile").asText();
+        Account registered = accounts.findByEmail(email).orElseThrow();
+        assertEquals("DA_KICH_HOAT", registered.getTrangThai());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotel.verification_token WHERE account_id=?", Integer.class, registered.getId()));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotel.account_email_outbox WHERE account_id=?", Integer.class, registered.getId()));
+        return jdbc.queryForObject("SELECT count(*) FROM hotel.account_user_links WHERE account_id=?", Integer.class, registered.getId()) > 0
+                ? "READY" : "PENDING_REVIEW";
     }
 
     /** Text of the last e-mail sent to {@code email} that contains {@code marker}. */
@@ -4591,19 +4605,22 @@ class AccountBookingIntegrationTest {
 
     // ---- #13 account e-mails go through the outbox ----
     @Test
-    void registrationCommitsWhileSmtpIsDownAndTheWorkerRetries() throws Exception {
+    void passwordResetQueuesEmailAndRetriesWhenSmtpIsDown() throws Exception {
         doThrow(new org.springframework.mail.MailSendException("smtp down")).when(mail).send(any(SimpleMailMessage.class));
         mvc.perform(post("/api/v1/auth/register").contentType("application/json").content("""
                 {"hoTen":"Queued","email":"queued@example.test","soDienThoai":"0901234567",
                  "matKhau":"SampleOnly123","nhapLaiMatKhau":"SampleOnly123"}
                 """)).andExpect(status().isCreated());
         Account queued = accounts.findByEmail("queued@example.test").orElseThrow();
+        assertEquals("DA_KICH_HOAT", queued.getTrangThai());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotel.account_email_outbox WHERE account_id=?", Integer.class, queued.getId()));
+        auth.forgotPassword(queued.getEmail());
         String outbox = "SELECT %s FROM hotel.account_email_outbox WHERE account_id=?";
         dispatcher.dispatchOnce();
         assertEquals("PENDING", jdbc.queryForObject(outbox.formatted("status"), String.class, queued.getId()));
         assertEquals(1, jdbc.queryForObject(outbox.formatted("attempts"), Integer.class, queued.getId()));
         assertEquals("SEND_ERROR", jdbc.queryForObject(outbox.formatted("last_error"), String.class, queued.getId()));
-        assertEquals("CHO_XAC_THUC", accounts.findById(queued.getId()).orElseThrow().getTrangThai());
+        assertEquals("DA_KICH_HOAT", accounts.findById(queued.getId()).orElseThrow().getTrangThai());
         // The stored row carries identifiers only: no address, link or token text.
         assertEquals(List.of("id", "account_id", "purpose", "token_id", "status", "attempts", "next_attempt_at",
                 "locked_until", "last_error", "created_at", "sent_at"), jdbc.queryForList("""
@@ -4616,8 +4633,10 @@ class AccountBookingIntegrationTest {
         jdbc.update("UPDATE hotel.account_email_outbox SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE account_id=?", queued.getId());
         dispatcher.dispatchOnce();
         assertEquals("SENT", jdbc.queryForObject(outbox.formatted("status"), String.class, queued.getId()));
-        String token = mailTo("queued@example.test", "auth/verify").split("token=")[1].trim();
-        mvc.perform(get("/api/v1/auth/verify").param("token", token)).andExpect(status().isOk());
+        String token = mailTo("queued@example.test", "reset-password").split("token=")[1].split("\\s")[0];
+        mvc.perform(post("/api/v1/auth/reset-password").contentType("application/json").content(
+                "{\"token\":\"" + token + "\",\"matKhauMoi\":\"AnotherPass123\",\"nhapLaiMatKhauMoi\":\"AnotherPass123\"}"))
+                .andExpect(status().isOk());
 
         var dto = json.readValue("""
                 {"hoTen":"Rolled","email":"rolled@example.test","soDienThoai":"0901234567",
@@ -4864,12 +4883,7 @@ class AccountBookingIntegrationTest {
     // ---- Verification links are checked against their deadline when sent ----
     @Test
     void verificationLinkIsNotSentAfterItsDeadlineButIsRetriedBefore() throws Exception {
-        for (String email : List.of("late-verify@example.test", "edge-verify@example.test")) {
-            mvc.perform(post("/api/v1/auth/register").contentType("application/json").content("""
-                    {"hoTen":"Late","email":"%s","soDienThoai":"0901234567",
-                     "matKhau":"SampleOnly123","nhapLaiMatKhau":"SampleOnly123"}
-                    """.formatted(email))).andExpect(status().isCreated());
-        }
+        for (String email : List.of("late-verify@example.test", "edge-verify@example.test")) registered(email);
         Account late = accounts.findByEmail("late-verify@example.test").orElseThrow();
         Account edge = accounts.findByEmail("edge-verify@example.test").orElseThrow();
         String outbox = "SELECT %s FROM hotel.account_email_outbox WHERE account_id=?";
@@ -5206,7 +5220,15 @@ class AccountBookingIntegrationTest {
                 {"hoTen":"Held","email":"%s","soDienThoai":"0901234567",
                  "matKhau":"SampleOnly123","nhapLaiMatKhau":"SampleOnly123"}
                 """.formatted(email))).andExpect(status().isCreated());
-        return accounts.findByEmail(email).orElseThrow();
+        Account account = accounts.findByEmail(email).orElseThrow();
+        // Legacy pending accounts still accept their existing verification links.
+        jdbc.update("UPDATE hotel.account SET trang_thai='CHO_XAC_THUC' WHERE id=?", account.getId());
+        UUID tokenId = UUID.randomUUID();
+        jdbc.update("INSERT INTO hotel.verification_token(id,account_id,token,loai_token,ngay_het_han) VALUES(?, ?, ?, 'VERIFY_EMAIL', ?)",
+                tokenId, account.getId(), UUID.randomUUID().toString(), LocalDateTime.now().plusHours(24));
+        jdbc.update("INSERT INTO hotel.account_email_outbox(id,account_id,purpose,token_id,next_attempt_at) VALUES(?,?,'VERIFY_EMAIL',?,clock_timestamp())",
+                UUID.randomUUID(), account.getId(), tokenId);
+        return accounts.findById(account.getId()).orElseThrow();
     }
 
     private List<String> verifyOutbox(Account account) {
@@ -5698,24 +5720,21 @@ class AccountBookingIntegrationTest {
         return accounts.findByEmail(email).orElseThrow().getId();
     }
     private void verifyRoleRequest(UUID id) throws Exception {
-        String token=jdbc.queryForObject("SELECT token FROM hotel.verification_token WHERE account_id=? AND loai_token='VERIFY_EMAIL'",String.class,id);
-        mvc.perform(get("/api/v1/auth/verify").param("token",token)).andExpect(status().isOk())
-            .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("chờ Admin")));
+        assertEquals("DA_KICH_HOAT", accounts.findById(id).orElseThrow().getTrangThai());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotel.verification_token WHERE account_id=?", Integer.class, id));
     }
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder roleLogin(String email, String role) {
         return post("/api/v1/auth/login").contentType("application/json").content(
             "{\"email\":\""+email+"\",\"matKhau\":\"SampleOnly123\",\"role\":\""+role+"\"}");
     }
     @Test
-    void roleRegistrationApprovesRealStaffAndAdminAfterVerification() throws Exception {
+    void roleRegistrationApprovesRealStaffAndAdminWithoutEmailVerification() throws Exception {
         long branch=stayFixture("role-approval",0)[0];
         String admin=bearer(account("compat-role-reviewer@example.test","ROLE_ADMIN","DA_KICH_HOAT"));
         for (String role:List.of("RECEPTIONIST","MANAGER","HOUSEKEEPING","ADMIN")) {
             String email="role-approved-"+role.toLowerCase()+"@example.test";
             UUID id=registerRoleRequest(email,role,"ADMIN".equals(role)?null:branch);
             assertEquals("ROLE_APPLICANT",accounts.findById(id).orElseThrow().getVaiTro());
-            mvc.perform(post("/api/v1/admin/role-requests/"+id+"/review").header("Authorization",admin)
-                .contentType("application/json").content("{\"approve\":true}")).andExpect(status().isBadRequest());
             verifyRoleRequest(id);
             assertEquals(0,jdbc.queryForObject("SELECT count(*) FROM hotel.account_user_links WHERE account_id=?",Integer.class,id));
             mvc.perform(roleLogin(email,role)).andExpect(status().isForbidden())
@@ -5741,6 +5760,26 @@ class AccountBookingIntegrationTest {
                 .andExpect(jsonPath("$.code").value("LOGIN_ROLE_MISMATCH"));
             assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM hotel.account_audit_logs WHERE target_account_id=? AND action='ROLE_REGISTRATION_APPROVED'",Integer.class,id));
         }
+    }
+
+    @Test
+    void adminCanApproveLegacyStaffStillWaitingForEmailVerification() throws Exception {
+        long branch = stayFixture("legacy-staff-approval", 0)[0];
+        UUID id = registerRoleRequest("legacy-staff-approval@example.test", "RECEPTIONIST", branch);
+        jdbc.update("UPDATE hotel.account SET trang_thai='CHO_XAC_THUC' WHERE id=?", id);
+        UUID tokenId = UUID.randomUUID();
+        jdbc.update("INSERT INTO hotel.verification_token(id,account_id,token,loai_token,ngay_het_han) VALUES(?, ?, ?, 'VERIFY_EMAIL', ?)",
+                tokenId, id, UUID.randomUUID().toString(), LocalDateTime.now().plusHours(24));
+        jdbc.update("INSERT INTO hotel.account_email_outbox(id,account_id,purpose,token_id,next_attempt_at) VALUES(?,?,'VERIFY_EMAIL',?,clock_timestamp())",
+                UUID.randomUUID(), id, tokenId);
+        String admin = bearer(account("legacy-staff-approval-admin@example.test", "ROLE_ADMIN", "DA_KICH_HOAT"));
+        mvc.perform(post("/api/v1/admin/role-requests/" + id + "/review").header("Authorization", admin)
+                .contentType("application/json").content("{\"approve\":true}"))
+                .andExpect(status().isOk());
+        assertEquals("DA_KICH_HOAT", accounts.findById(id).orElseThrow().getTrangThai());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotel.verification_token WHERE account_id=?", Integer.class, id));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotel.account_email_outbox WHERE account_id=?", Integer.class, id));
+        mvc.perform(roleLogin("legacy-staff-approval@example.test", "RECEPTIONIST")).andExpect(status().isOk());
     }
     @Test
     void roleRegistrationGuestChoiceAndWrongRoleDoNotIssueTokens() throws Exception {

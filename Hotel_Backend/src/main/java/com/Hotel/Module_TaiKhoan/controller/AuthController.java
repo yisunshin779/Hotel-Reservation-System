@@ -49,8 +49,8 @@ public class AuthController {
                 .body(Map.of(
                     "status", "success",
                     "message", "GUEST".equals(request.getRole())
-                        ? "Đăng ký thành công! Vui lòng xác thực email trước khi đăng nhập."
-                        : "Đã gửi yêu cầu đăng ký vai trò. Vui lòng xác thực email; sau đó chờ Admin duyệt cấp quyền."
+                        ? "Đăng ký thành công! Bạn có thể đăng nhập ngay."
+                        : "Đã gửi yêu cầu đăng ký vai trò. Vui lòng chờ Admin duyệt cấp quyền."
                 ));
     }
 
