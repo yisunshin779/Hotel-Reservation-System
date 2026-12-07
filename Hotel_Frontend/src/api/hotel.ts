@@ -80,7 +80,7 @@ export const AuthApi = {
       matKhau: b.password,
       nhapLaiMatKhau: b.password,
       role: backendRole(b.role ?? 'guest'), branchId: b.branchId, reason: b.reason,
-    })
+    }, { timeout: AUTH_STARTUP_TIMEOUT_MS })
     return { message: response.data.message }
   },
 
@@ -93,7 +93,7 @@ export const AuthApi = {
       localStorage.setItem(RESET_KEY, JSON.stringify({ email: mail, code, expires: Date.now() + 10 * 60 * 1000 }))
       return { demoCode: code }
     }
-    const response = await api.post('/v1/auth/forgot-password', { email })
+    const response = await api.post('/v1/auth/forgot-password', { email }, { timeout: AUTH_STARTUP_TIMEOUT_MS })
     return { message: response.data.message }
   },
 
@@ -115,7 +115,7 @@ export const AuthApi = {
       token,
       matKhauMoi: newPassword,
       nhapLaiMatKhauMoi: confirmPassword,
-    })
+    }, { timeout: AUTH_STARTUP_TIMEOUT_MS })
     if (response.data.status !== 'success') throw new Error(response.data.message ?? 'Không thể đặt lại mật khẩu.')
   },
 }
@@ -711,7 +711,7 @@ export const ReviewApi = {
 
 export type RoleRequest = { accountId: string; fullName: string; email: string; phone: string; requestedRole: string; branchId: number | null; branchName: string | null; reason: string; status: string; accountStatus: string; createdAt: string; reviewNote: string | null }
 export const RoleRequestsApi = {
-  async branches(): Promise<{ id: number; name: string; city: string }[]> { return (await api.get("/v1/auth/registration-options")).data.data },
+  async branches(): Promise<{ id: number; name: string; city: string }[]> { return (await api.get("/v1/auth/registration-options", { timeout: AUTH_STARTUP_TIMEOUT_MS })).data.data },
   async list(): Promise<RoleRequest[]> { return (await api.get("/v1/admin/role-requests")).data.data },
   async review(id: string, approve: boolean, note: string): Promise<void> { await api.post("/v1/admin/role-requests/" + id + "/review", { approve, note }) },
 }

@@ -99,7 +99,7 @@ export default function RegisterPage() {
             <option value="">Chọn chi nhánh</option>
             {(branches.data ?? []).map(b => <option key={b.id} value={b.id}>{b.name} — {b.city}</option>)}
           </SelectField>
-          {branches.isLoading && <small>Đang tải chi nhánh...</small>}
+          {branches.isLoading && <small>Đang tải chi nhánh (có thể mất khoảng một phút nếu máy chủ vừa khởi động lại)...</small>}
           {branches.error && <small className="err">{(branches.error as Error).message} <button type="button" className="btn" onClick={() => branches.refetch()}>Thử lại</button></small>}
         </label>}
         {internal && <label>Thông tin công tác và lý do yêu cầu vai trò
@@ -127,6 +127,7 @@ export default function RegisterPage() {
         <button className="btn primary shine" disabled={loading || !canSubmit}>
           {loading ? 'Đang gửi...' : internal ? 'Gửi yêu cầu đăng ký' : 'Tạo tài khoản'}
         </button>
+        {loading && !USE_MOCK_AUTH && <p className="mut" role="status">Đang kết nối máy chủ. Nếu máy chủ vừa khởi động lại, lần đầu có thể mất khoảng một phút.</p>}
 
         </fieldset>
         <div className="auth-links">

@@ -68,6 +68,7 @@ export default function ForgotPasswordPage() {
           <button className="btn primary shine" disabled={loading}>
             {loading ? 'Đang gửi...' : 'Gửi hướng dẫn khôi phục'}
           </button>
+          {loading && !USE_MOCK_AUTH && <p className="mut" role="status">Đang kết nối máy chủ. Nếu máy chủ vừa khởi động lại, lần đầu có thể mất khoảng một phút.</p>}
           <div className="auth-links"><Link to="/login">← Quay lại đăng nhập</Link></div>
         </form>
       )}
@@ -106,6 +107,7 @@ export default function ForgotPasswordPage() {
           <button className="btn primary shine" disabled={loading || !pwOk || pw !== pw2 || (USE_MOCK_AUTH && code.length < 6) || (!USE_MOCK_AUTH && !token)}>
             {loading ? 'Đang lưu...' : 'Đổi mật khẩu'}
           </button>
+          {loading && !USE_MOCK_AUTH && <p className="mut" role="status">Đang kết nối máy chủ. Nếu máy chủ vừa khởi động lại, lần đầu có thể mất khoảng một phút.</p>}
         </form>
       )}
 
