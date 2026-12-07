@@ -75,7 +75,7 @@ export default function ForgotPasswordPage() {
       {step === 'sent' && (
         <div className="auth-form">
           <h1>Kiểm tra email</h1>
-          <p className="mut">Nếu email <b>{email}</b> hợp lệ, backend đã gửi liên kết đặt lại mật khẩu. Mở liên kết trong email để tiếp tục.</p>
+          <p className="mut">Nếu email <b>{email}</b> thuộc tài khoản đang hoạt động, hướng dẫn đặt lại mật khẩu sẽ được gửi đến hộp thư. Hãy kiểm tra cả thư rác.</p>
           <Link to="/login">← Quay lại đăng nhập</Link>
         </div>
       )}
